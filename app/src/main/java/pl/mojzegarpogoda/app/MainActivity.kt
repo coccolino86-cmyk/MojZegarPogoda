@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
@@ -25,8 +26,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.OpenInNew
-import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -91,6 +92,23 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+object WidgetFontPrefs {
+    private const val PREFS_NAME = "widget_font_prefs"
+    private const val KEY_FONT_SCALE = "widget_font_scale"
+
+    fun getFontScale(context: Context): Float {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getFloat(KEY_FONT_SCALE, 1.0f)
+    }
+
+    fun setFontScale(context: Context, scale: Float) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putFloat(KEY_FONT_SCALE, scale.coerceIn(0.85f, 1.40f))
+            .apply()
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainWeatherApp() {
@@ -102,17 +120,20 @@ fun MainWeatherApp() {
 
     var weather by remember { mutableStateOf(settingsRepo.getCachedWeather()) }
     var settings by remember { mutableStateOf(settingsRepo.getSettings()) }
+    var fontScale by remember { mutableFloatStateOf(WidgetFontPrefs.getFontScale(context)) }
     var nextAlarm by remember { mutableStateOf(deviceRepo.getNextAlarmTime()) }
     var events by remember { mutableStateOf(deviceRepo.getUpcomingEvents(5)) }
     var isRefreshing by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Prognoza, 1 = Radar
+    var coords by remember { mutableStateOf(getLastKnownCoordinates(context)) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
         scope.launch {
             isRefreshing = true
+            coords = getLastKnownCoordinates(context)
             weather = weatherRepo.fetchAndCacheWeather()
             nextAlarm = deviceRepo.getNextAlarmTime()
             events = deviceRepo.getUpcomingEvents(5)
@@ -134,6 +155,7 @@ fun MainWeatherApp() {
             permissionLauncher.launch(neededPermissions.toTypedArray())
         } else {
             isRefreshing = true
+            coords = getLastKnownCoordinates(context)
             weather = weatherRepo.fetchAndCacheWeather()
             nextAlarm = deviceRepo.getNextAlarmTime()
             events = deviceRepo.getUpcomingEvents(5)
@@ -167,7 +189,7 @@ fun MainWeatherApp() {
                 },
                 actions = {
                     if (selectedTab == 1) {
-                        IconButton(onClick = { openExternalWindyApp(context, weather.latitude, weather.longitude) }) {
+                        IconButton(onClick = { openExternalWindyApp(context, coords.first, coords.second) }) {
                             Icon(
                                 Icons.Default.OpenInNew,
                                 contentDescription = "Otwórz w aplikacji Windy",
@@ -178,6 +200,7 @@ fun MainWeatherApp() {
                     IconButton(onClick = {
                         scope.launch {
                             isRefreshing = true
+                            coords = getLastKnownCoordinates(context)
                             weather = weatherRepo.fetchAndCacheWeather()
                             nextAlarm = deviceRepo.getNextAlarmTime()
                             events = deviceRepo.getUpcomingEvents(5)
@@ -215,7 +238,7 @@ fun MainWeatherApp() {
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.Radar, contentDescription = "Radar na żywo") },
+                    icon = { Icon(Icons.Default.LocationOn, contentDescription = "Radar na żywo") },
                     label = { Text("Radar", fontWeight = FontWeight.SemiBold) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Color(0xFF38BDF8),
@@ -239,8 +262,8 @@ fun MainWeatherApp() {
         } else {
             RadarTabContent(
                 padding = padding,
-                latitude = weather.latitude,
-                longitude = weather.longitude,
+                latitude = coords.first,
+                longitude = coords.second,
                 cityName = weather.cityName
             )
         }
@@ -249,7 +272,15 @@ fun MainWeatherApp() {
     if (showSettingsSheet) {
         WidgetSettingsBottomSheet(
             settings = settings,
+            fontScale = fontScale,
             onDismiss = { showSettingsSheet = false },
+            onFontScaleChanged = { newScale ->
+                fontScale = newScale
+                WidgetFontPrefs.setFontScale(context, newScale)
+                scope.launch {
+                    TransparentWeatherWidget().updateAll(context)
+                }
+            },
             onSettingsChanged = { updated ->
                 settings = updated
                 settingsRepo.saveSettings(updated)
@@ -317,7 +348,7 @@ private fun ForecastTabContent(
                                 color = Color(0xFFE2E8F0)
                             )
                             Text(
-                                text = "Odczuwalna ${weather.apparentTemperature}°  •  Max ${weather.tempMax}° / Min ${weather.tempMin}°",
+                                text = "Odczuwalna ${weather.apparentTemperature}°  •  Max ${weather.tempMax}° / Min${weather.tempMin}°",
                                 fontSize = 13.sp,
                                 color = Color(0xFF94A3B8)
                             )
@@ -352,7 +383,7 @@ private fun ForecastTabContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                InfoCard("Ciśnienie", "${weather.pressureHpa} hPa ${weather.pressureTrend}", Modifier.weight(1f))
+                InfoCard("Ciśnienie", "${weather.pressureHpa} hPa${weather.pressureTrend}", Modifier.weight(1f))
                 InfoCard("Wilgotność", "${weather.humidityPercent}%", Modifier.weight(1f))
                 InfoCard("Wiatr", "${weather.windSpeedKmh} km/h", Modifier.weight(1f))
                 InfoCard("Jakość (AQI)", "${weather.aqiValue} (${weather.aqiLabel})", Modifier.weight(1f))
@@ -470,7 +501,7 @@ private fun ForecastTabContent(
                                     }
                                 }
                                 Text(
-                                    text = "${day.tempMax}° / ${day.tempMin}°",
+                                    text = "${day.tempMax}° /${day.tempMin}°",
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -527,7 +558,6 @@ private fun RadarTabContent(
     longitude: Double,
     cityName: String
 ) {
-    // Warstwy Windy: radar (opady), clouds (chmury), wind (wiatr), temp (temperatura)
     val layers = listOf(
         "radar" to "Opady (Radar)",
         "clouds" to "Chmury",
@@ -536,12 +566,8 @@ private fun RadarTabContent(
     )
     var selectedOverlay by remember { mutableStateOf("radar") }
 
-    // Domyślnie Zielona Góra, jeśli GPS jeszcze nie zdążył pobrać pozycji
-    val safeLat = if (latitude != 0.0) latitude else 51.9356
-    val safeLon = if (longitude != 0.0) longitude else 15.5062
-
-    val embedUrl = remember(safeLat, safeLon, selectedOverlay) {
-        "https://embed.windy.com/embed2.html?lat=$safeLat&lon=$safeLon&detailLat=$safeLat&detailLon=$safeLon" +
+    val embedUrl = remember(latitude, longitude, selectedOverlay) {
+        "https://embed.windy.com/embed2.html?lat=$latitude&lon=$longitude&detailLat=$latitude&detailLon=$longitude" +
             "&width=650&height=650&zoom=7&level=surface&overlay=$selectedOverlay&product=ecmwf" +
             "&menu=&message=true&marker=true&calendar=now&pressure=true&type=map&location=coordinates" +
             "&detail=&metricWind=km%2Fh&metricTemp=%C2%B0C&radarRange=-1"
@@ -553,7 +579,6 @@ private fun RadarTabContent(
             .padding(padding)
             .padding(horizontal = 12.dp)
     ) {
-        // Pasek przełączania warstw radaru
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -584,7 +609,6 @@ private fun RadarTabContent(
             }
         }
 
-        // Pełnoekranowa mapa radarowa
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -628,9 +652,36 @@ private fun RadarTabContent(
     }
 }
 
+@SuppressLint("MissingPermission")
+private fun getLastKnownCoordinates(context: Context): Pair<Double, Double> {
+    val defaultCoords = 51.9356 to 15.5062 // Zielona Góra
+    val hasPermission = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    if (!hasPermission) return defaultCoords
+
+    return try {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val providers = lm.getProviders(true)
+        var bestLocation: android.location.Location? = null
+        for (provider in providers) {
+            val l = lm.getLastKnownLocation(provider) ?: continue
+            if (bestLocation == null || l.accuracy < bestLocation.accuracy) {
+                bestLocation = l
+            }
+        }
+        if (bestLocation != null) {
+            bestLocation.latitude to bestLocation.longitude
+        } else {
+            defaultCoords
+        }
+    } catch (_: Exception) {
+        defaultCoords
+    }
+}
+
 private fun openExternalWindyApp(context: Context, lat: Double, lon: Double) {
-    val safeLat = if (lat != 0.0) lat else 51.9356
-    val safeLon = if (lon != 0.0) lon else 15.5062
     val pm = context.packageManager
     val windyAppIntent = pm.getLaunchIntentForPackage("com.windyty.android")
     try {
@@ -640,7 +691,7 @@ private fun openExternalWindyApp(context: Context, lat: Double, lon: Double) {
         } else {
             val webIntent = Intent(
                 Intent.ACTION_VIEW,
-                Uri.parse("https://www.windy.com/$safeLat/$safeLon?$safeLat,$safeLon,8")
+                Uri.parse("https://www.windy.com/$lat/$lon?$lat,$lon,8")
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(webIntent)
         }
@@ -666,7 +717,9 @@ fun InfoCard(label: String, value: String, modifier: Modifier = Modifier) {
 @Composable
 fun WidgetSettingsBottomSheet(
     settings: WidgetSettings,
+    fontScale: Float,
     onDismiss: () -> Unit,
+    onFontScaleChanged: (Float) -> Unit,
     onSettingsChanged: (WidgetSettings) -> Unit
 ) {
     ModalBottomSheet(
@@ -691,6 +744,19 @@ fun WidgetSettingsBottomSheet(
                     value = settings.backgroundAlpha,
                     onValueChange = { onSettingsChanged(settings.copy(backgroundAlpha = it)) },
                     valueRange = 0f..0.85f
+                )
+            }
+
+            Column {
+                Text(
+                    "Wielkość czcionki widżetu: ${(fontScale * 100).toInt()}%",
+                    color = Color(0xFFCBD5E1),
+                    fontSize = 14.sp
+                )
+                Slider(
+                    value = fontScale,
+                    onValueChange = { onFontScaleChanged(it) },
+                    valueRange = 0.85f..1.40f
                 )
             }
 
