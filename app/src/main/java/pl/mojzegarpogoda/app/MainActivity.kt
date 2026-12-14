@@ -44,9 +44,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.glance.appwidget.updateAll
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
 import kotlinx.coroutines.launch
 import pl.mojzegarpogoda.app.data.CalendarEventInfo
 import pl.mojzegarpogoda.app.data.DeviceInfoRepository
@@ -57,16 +54,13 @@ import pl.mojzegarpogoda.app.data.WidgetSettings
 import pl.mojzegarpogoda.app.util.PolishCalendarHelper
 import pl.mojzegarpogoda.app.util.WeatherMapper
 import pl.mojzegarpogoda.app.widget.TransparentWeatherWidget
-import pl.mojzegarpogoda.app.worker.WeatherUpdateWorker
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        schedulePeriodicWeatherUpdates()
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -78,16 +72,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-    }
-
-    private fun schedulePeriodicWeatherUpdates() {
-        val workRequest = PeriodicWorkRequestBuilder<WeatherUpdateWorker>(30, TimeUnit.MINUTES)
-            .build()
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
-            "WeatherWidgetSyncWork",
-            ExistingPeriodicWorkPolicy.KEEP,
-            workRequest
-        )
     }
 }
 
