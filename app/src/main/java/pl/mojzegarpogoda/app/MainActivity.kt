@@ -27,9 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -336,7 +334,7 @@ private fun ForecastTabContent(
                                 color = Color(0xFFE2E8F0)
                             )
                             Text(
-                                text = "Odczuwalna ${weather.apparentTemperature}°  •  Max ${weather.tempMax}° / Min${weather.tempMin}°",
+                                text = "Odczuwalna ${weather.apparentTemperature}°  •  Max ${weather.tempMax}° / Min ${weather.tempMin}°",
                                 fontSize = 13.sp,
                                 color = Color(0xFF94A3B8)
                             )
@@ -370,7 +368,7 @@ private fun ForecastTabContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                InfoCard("Ciśnienie", "${weather.pressureHpa} hPa${weather.pressureTrend}", Modifier.weight(1f))
+                InfoCard("Ciśnienie", "${weather.pressureHpa} hPa ${weather.pressureTrend}", Modifier.weight(1f))
                 InfoCard("Wilgotność", "${weather.humidityPercent}%", Modifier.weight(1f))
                 InfoCard("Wiatr", "${weather.windSpeedKmh} km/h", Modifier.weight(1f))
                 InfoCard("Jakość (AQI)", "${weather.aqiValue} (${weather.aqiLabel})", Modifier.weight(1f))
@@ -479,7 +477,7 @@ private fun ForecastTabContent(
                                     modifier = Modifier.size(26.dp)
                                 )
                                 Text(
-                                    text = "${day.tempMax}° /${day.tempMin}°",
+                                    text = "${day.tempMax}° / ${day.tempMin}°",
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -676,14 +674,16 @@ private fun RadarTabContent(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
+                    TextButton(
                         onClick = { isPlaying = !isPlaying },
+                        contentPadding = PaddingValues(0.dp),
                         modifier = Modifier.size(38.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) "Pauza" else "Odtwórz",
-                            tint = Color(0xFF38BDF8)
+                        Text(
+                            text = if (isPlaying) "⏸" else "▶",
+                            color = Color(0xFF38BDF8),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
 
@@ -800,7 +800,7 @@ private fun buildLeafletRainViewerHtml(lat: Double, lon: Double, cityName: Strin
             <div><span class="dot" style="background:#ef4444;"></span>Burza / grad ⚡</div>
           </div>
           <script>
-            var map = L.map('map', { zoomControl: true }).setView([$lat,$lon], 7);
+            var map = L.map('map', { zoomControl: true }).setView([$lat, $lon], 7);
             L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 14, className: 'base-map-tiles' }).addTo(map);
             var userIcon = L.divIcon({ className: '', html: '<div class="pulse-marker"></div>', iconSize: [14, 14], iconAnchor: [7, 7] });
             L.marker([$lat, $lon], { icon: userIcon }).addTo(map).bindPopup('$safeCity');
@@ -880,4 +880,61 @@ fun InfoCard(label: String, value: String, modifier: Modifier = Modifier) {
         Column(modifier = Modifier.padding(10.dp)) {
             Text(label, color = Color(0xFF94A3B8), fontSize = 11.sp)
             Spacer(modifier = Modifier.height(4.dp))
-            Text(value, color = Color.White
+            Text(value, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WidgetSettingsBottomSheet(
+    settings: WidgetSettings,
+    fontScale: Float,
+    onDismiss: () -> Unit,
+    onFontScaleChanged: (Float) -> Unit,
+    onSettingsChanged: (WidgetSettings) -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF0F172A)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text("Personalizacja widżetu", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+
+            Column {
+                Text("Przezroczystość tła widżetu: ${(settings.backgroundAlpha * 100).toInt()}%", color = Color(0xFFCBD5E1), fontSize = 14.sp)
+                Slider(value = settings.backgroundAlpha, onValueChange = { onSettingsChanged(settings.copy(backgroundAlpha = it)) }, valueRange = 0f..0.95f)
+            }
+
+            Column {
+                Text("Wielkość czcionki widżetu: ${(fontScale * 100).toInt()}%", color = Color(0xFFCBD5E1), fontSize = 14.sp)
+                Slider(value = fontScale, onValueChange = { onFontScaleChanged(it) }, valueRange = 0.85f..1.40f)
+            }
+
+            SettingSwitch("Ciemna czcionka (na bardzo jasne tapety)", settings.useDarkText) { onSettingsChanged(settings.copy(useDarkText = it)) }
+            SettingSwitch("Nocny auto-kontrast tła", settings.autoNightContrast) { onSettingsChanged(settings.copy(autoNightContrast = it)) }
+            SettingSwitch("Jakość powietrza (AQI Smog)", settings.showAirQuality) { onSettingsChanged(settings.copy(showAirQuality = it)) }
+            SettingSwitch("Inteligentna podpowiedź pogodowa", settings.showSmartHint) { onSettingsChanged(settings.copy(showSmartHint = it)) }
+            SettingSwitch("Polskie imieniny i święta", settings.showNameDay) { onSettingsChanged(settings.copy(showNameDay = it)) }
+
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+fun SettingSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(title, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
