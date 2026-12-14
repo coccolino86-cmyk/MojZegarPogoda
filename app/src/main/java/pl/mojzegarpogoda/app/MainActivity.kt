@@ -173,7 +173,7 @@ fun MainWeatherApp() {
                             text = if (selectedTab == 0) {
                                 LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl", "PL")))
                             } else {
-                                "Radar opadów na żywo + prognoza co 10 min"
+                                "Mapa Polski + animowany radar opadów i śniegu"
                             },
                             fontSize = 12.sp,
                             color = Color(0xFF94A3B8)
@@ -337,7 +337,7 @@ private fun ForecastTabContent(
                                 color = Color(0xFFE2E8F0)
                             )
                             Text(
-                                text = "Odczuwalna ${weather.apparentTemperature}°  •  Max ${weather.tempMax}° / Min ${weather.tempMin}°",
+                                text = "Odczuwalna ${weather.apparentTemperature}°  •  Max ${weather.tempMax}° / Min${weather.tempMin}°",
                                 fontSize = 13.sp,
                                 color = Color(0xFF94A3B8)
                             )
@@ -372,7 +372,7 @@ private fun ForecastTabContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                InfoCard("Ciśnienie", "${weather.pressureHpa} hPa ${weather.pressureTrend}", Modifier.weight(1f))
+                InfoCard("Ciśnienie", "${weather.pressureHpa} hPa${weather.pressureTrend}", Modifier.weight(1f))
                 InfoCard("Wilgotność", "${weather.humidityPercent}%", Modifier.weight(1f))
                 InfoCard("Wiatr", "${weather.windSpeedKmh} km/h", Modifier.weight(1f))
                 InfoCard("Jakość (AQI)", "${weather.aqiValue} (${weather.aqiLabel})", Modifier.weight(1f))
@@ -484,7 +484,7 @@ private fun ForecastTabContent(
                                     modifier = Modifier.size(26.dp)
                                 )
                                 Text(
-                                    text = "${day.tempMax}° / ${day.tempMin}°",
+                                    text = "${day.tempMax}° /${day.tempMin}°",
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -562,7 +562,6 @@ private fun RadarTabContent(
         DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
     }
 
-    // Automatyczna pętla odtwarzania po kliknięciu przycisku Play
     LaunchedEffect(isPlaying, frameTimestamps) {
         if (isPlaying && frameTimestamps.isNotEmpty()) {
             while (isPlaying) {
@@ -580,7 +579,7 @@ private fun RadarTabContent(
 
     val currentFrameInfo = remember(frameTimestamps, currentFrameIndex, nowFrameIndex) {
         if (frameTimestamps.isEmpty()) {
-            "Ładowanie klatek radaru..."
+            "Ładowanie mapy i radaru..."
         } else {
             val safeIdx = currentFrameIndex.coerceIn(0, frameTimestamps.lastIndex)
             val safeNow = nowFrameIndex.coerceIn(0, frameTimestamps.lastIndex)
@@ -625,6 +624,8 @@ private fun RadarTabContent(
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        settings.userAgentString = "MojZegarPogodaAndroid/1.1 (https://github.com)"
                         webChromeClient = WebChromeClient()
                         webViewClient = WebViewClient()
                         addJavascriptInterface(
@@ -637,7 +638,7 @@ private fun RadarTabContent(
                             },
                             "AndroidRadar"
                         )
-                        loadDataWithBaseURL("https://www.rainviewer.com/", radarHtml, "text/html", "UTF-8", null)
+                        loadDataWithBaseURL("https://pl.mojzegarpogoda.app/", radarHtml, "text/html", "UTF-8", null)
                         webViewRef = this
                     }
                 },
@@ -649,7 +650,6 @@ private fun RadarTabContent(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Dynamiczny panel sterowania klatkami radaru na żywo
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -672,9 +672,10 @@ private fun RadarTabContent(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "$cityName • RainViewer",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 11.sp
+                        text = "🌧️ Deszcz  ❄️ Śnieg  ⛈️ Burza",
+                        color = Color(0xFFBAE6FD),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 }
 
@@ -701,7 +702,6 @@ private fun RadarTabContent(
                             val idx = raw.roundToInt().coerceIn(0, maxIndex)
                             if (idx != currentFrameIndex) {
                                 currentFrameIndex = idx
-                                // Natychmiastowe przełączenie klatki chmur w pamięci podczas ruchu palcem
                                 webViewRef?.evaluateJavascript("window.setRadarFrame($idx);", null)
                             }
                         },
@@ -715,7 +715,6 @@ private fun RadarTabContent(
                     )
                 }
 
-                // Szybkie przyciski skoku czasowego względem chwili obecnej
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -777,27 +776,72 @@ private fun buildLeafletRainViewerHtml(lat: Double, lon: Double, cityName: Strin
           <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
           <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
           <style>
-            html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #0f172a; }
+            html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #1e293b; }
             .leaflet-control-attribution { display: none !important; }
+            /* Wyraźna mapa świata z konturami państw, granicami i miastami dopasowana do ciemnego motywu */
+            .base-map-tiles {
+              filter: invert(90%) hue-rotate(180deg) brightness(95%) contrast(115%);
+            }
+            .radar-tile-layer {
+              transition: opacity 0.25s ease-in-out;
+            }
+            .pulse-marker {
+              width: 14px;
+              height: 14px;
+              background: #38bdf8;
+              border: 2px solid #ffffff;
+              border-radius: 50%;
+              box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.85);
+              animation: pulseRing 2s infinite;
+            }
+            @keyframes pulseRing {
+              0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.85); }
+              70% { box-shadow: 0 0 0 14px rgba(56, 189, 248, 0); }
+              100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+            }
+            .legend-box {
+              position: absolute;
+              top: 10px;
+              right: 10px;
+              z-index: 1000;
+              background: rgba(15, 23, 42, 0.85);
+              border: 1px solid rgba(148, 163, 184, 0.35);
+              border-radius: 10px;
+              padding: 6px 9px;
+              color: #f8fafc;
+              font-family: sans-serif;
+              font-size: 11px;
+              line-height: 1.45;
+              pointer-events: none;
+            }
+            .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
           </style>
         </head>
         <body>
           <div id="map"></div>
+          <div class="legend-box">
+            <div><span class="dot" style="background:#38bdf8;"></span>Lekki deszcz / mżawka</div>
+            <div><span class="dot" style="background:#a5f3fc;"></span>Śnieg / opad mieszany</div>
+            <div><span class="dot" style="background:#facc15;"></span>Ulewa</div>
+            <div><span class="dot" style="background:#ef4444;"></span>Burza / grad ⚡</div>
+          </div>
           <script>
-            var map = L.map('map', { zoomControl: true }).setView([$lat, $lon], 8);
-            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-              subdomains: 'abcd',
-              maxZoom: 14
+            var map = L.map('map', { zoomControl: true }).setView([$lat,$lon], 7);
+
+            // Podkład OpenStreetMap z wyraźnymi granicami państw, rzekami i nazwami miast
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+              maxZoom: 14,
+              className: 'base-map-tiles'
             }).addTo(map);
 
-            L.circleMarker([$lat, $lon], {
-              radius: 7,
-              fillColor: '#38bdf8',
-              color: '#ffffff',
-              weight: 2,
-              opacity: 1,
-              fillOpacity: 0.95
-            }).addTo(map).bindPopup('$safeCity');
+            // Animowany znacznik Twojej lokalizacji
+            var userIcon = L.divIcon({
+              className: '',
+              html: '<div class="pulse-marker"></div>',
+              iconSize: [14, 14],
+              iconAnchor: [7, 7]
+            });
+            L.marker([$lat, $lon], { icon: userIcon }).addTo(map).bindPopup('$safeCity');
 
             var radarLayers = [];
             var activeIndex = 0;
@@ -811,7 +855,7 @@ private fun buildLeafletRainViewerHtml(lat: Double, lon: Double, cityName: Strin
               }
               activeIndex = idx;
               if (radarLayers[activeIndex]) {
-                radarLayers[activeIndex].setOpacity(0.78);
+                radarLayers[activeIndex].setOpacity(0.82);
               }
             };
 
@@ -824,11 +868,13 @@ private fun buildLeafletRainViewerHtml(lat: Double, lon: Double, cityName: Strin
                 var allFrames = past.concat(nowcast);
                 var nowIdx = past.length > 0 ? past.length - 1 : 0;
 
+                // Schemat /2/1_1.png: Universal Blue z rozróżnieniem śniegu (1) oraz wygładzaniem chmur (1)
                 allFrames.forEach(function(frame, i) {
                   var layer = L.tileLayer(host + frame.path + '/256/{z}/{x}/{y}/2/1_1.png', {
                     tileSize: 256,
-                    opacity: (i === nowIdx) ? 0.78 : 0,
-                    zIndex: 10 + i
+                    opacity: (i === nowIdx) ? 0.82 : 0,
+                    zIndex: 10 + i,
+                    className: 'radar-tile-layer'
                   });
                   layer.addTo(map);
                   radarLayers.push(layer);
@@ -901,89 +947,3 @@ fun InfoCard(label: String, value: String, modifier: Modifier = Modifier) {
         shape = RoundedCornerShape(16.dp)
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
-            Text(label, color = Color(0xFF94A3B8), fontSize = 11.sp)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(value, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun WidgetSettingsBottomSheet(
-    settings: WidgetSettings,
-    fontScale: Float,
-    onDismiss: () -> Unit,
-    onFontScaleChanged: (Float) -> Unit,
-    onSettingsChanged: (WidgetSettings) -> Unit
-) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF0F172A)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Text("Personalizacja widżetu", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-
-            Column {
-                Text(
-                    "Przezroczystość tła widżetu: ${(settings.backgroundAlpha * 100).toInt()}%",
-                    color = Color(0xFFCBD5E1),
-                    fontSize = 14.sp
-                )
-                Slider(
-                    value = settings.backgroundAlpha,
-                    onValueChange = { onSettingsChanged(settings.copy(backgroundAlpha = it)) },
-                    valueRange = 0f..0.95f
-                )
-            }
-
-            Column {
-                Text(
-                    "Wielkość czcionki widżetu: ${(fontScale * 100).toInt()}%",
-                    color = Color(0xFFCBD5E1),
-                    fontSize = 14.sp
-                )
-                Slider(
-                    value = fontScale,
-                    onValueChange = { onFontScaleChanged(it) },
-                    valueRange = 0.85f..1.40f
-                )
-            }
-
-            SettingSwitch("Ciemna czcionka (na bardzo jasne tapety)", settings.useDarkText) {
-                onSettingsChanged(settings.copy(useDarkText = it))
-            }
-            SettingSwitch("Nocny auto-kontrast tła", settings.autoNightContrast) {
-                onSettingsChanged(settings.copy(autoNightContrast = it))
-            }
-            SettingSwitch("Jakość powietrza (AQI Smog)", settings.showAirQuality) {
-                onSettingsChanged(settings.copy(showAirQuality = it))
-            }
-            SettingSwitch("Inteligentna podpowiedź pogodowa", settings.showSmartHint) {
-                onSettingsChanged(settings.copy(showSmartHint = it))
-            }
-            SettingSwitch("Polskie imieniny i święta", settings.showNameDay) {
-                onSettingsChanged(settings.copy(showNameDay = it))
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-        }
-    }
-}
-
-@Composable
-fun SettingSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(title, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
