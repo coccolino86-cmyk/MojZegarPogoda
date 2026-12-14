@@ -19,10 +19,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -166,7 +168,7 @@ fun MainWeatherApp() {
                             text = if (selectedTab == 0) {
                                 LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl", "PL")))
                             } else {
-                                "Podgląd ruchu chmur i opadów na żywo"
+                                "Przesuń suwak na dole mapy, aby zobaczyć prognozę +1h"
                             },
                             fontSize = 12.sp,
                             color = Color(0xFF94A3B8)
@@ -535,17 +537,20 @@ private fun RadarTabContent(
     longitude: Double,
     cityName: String
 ) {
+    // 'rain' daje pełną oś czasu z prognozą godzinową do przodu (+1h, +2h, +3h...),
+    // 'radar' pokazuje rzeczywisty obraz radarowy z ostatnich godzin.
     val layers = listOf(
-        "radar" to "Opady (Radar)",
+        "rain" to "Opady (+1h…)",
+        "radar" to "Radar (wstecz)",
         "clouds" to "Chmury",
         "wind" to "Wiatr",
         "temp" to "Temp."
     )
-    var selectedOverlay by remember { mutableStateOf("radar") }
+    var selectedOverlay by remember { mutableStateOf("rain") }
 
     val embedUrl = remember(latitude, longitude, selectedOverlay) {
         "https://embed.windy.com/embed2.html?lat=$latitude&lon=$longitude&detailLat=$latitude&detailLon=$longitude" +
-            "&width=650&height=650&zoom=7&level=surface&overlay=$selectedOverlay&product=ecmwf" +
+            "&width=650&height=650&zoom=7&level=surface&overlay=$selectedOverlay&product=iconEu" +
             "&menu=&message=true&marker=true&calendar=now&pressure=true&type=map&location=coordinates" +
             "&detail=&metricWind=km%2Fh&metricTemp=%C2%B0C&radarRange=-1"
     }
@@ -559,6 +564,7 @@ private fun RadarTabContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -575,7 +581,6 @@ private fun RadarTabContent(
                             maxLines = 1
                         )
                     },
-                    modifier = Modifier.weight(1f),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFF0284C7),
                         selectedLabelColor = Color.White,
@@ -621,7 +626,7 @@ private fun RadarTabContent(
 
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Pinezka wskazuje: $cityName • Użyj przycisków na dole mapy, aby odtworzyć ruch chmur.",
+            text = "Pinezka: $cityName • Model ICON-EU: przesuń suwak na dole mapy w prawo lub wciśnij ▶ dla prognozy +1h.",
             color = Color(0xFF94A3B8),
             fontSize = 11.sp,
             modifier = Modifier.padding(bottom = 6.dp)
