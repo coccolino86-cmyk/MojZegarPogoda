@@ -24,39 +24,13 @@ jobs:
 
       - name: Create Deterministic Signing Key
         run: |
-          python3 - << 'EOF'
-          import hashlib, subprocess, os
-
-          # 32-bajtowy deterministyczny skalar EC P-256 (zero losowości OS)
-          d = hashlib.sha256(b"MojZegarPogoda_EC_Key_Seed_2026_v1").digest()
-          # Nagłówek PKCS#8 SEC1 dla prime256v1 (dokładnie 36 bajtów przed 32-bajtowym kluczem)
-          der = bytes.fromhex(
-              "3041020100301306072a8648ce3d020106082a8648ce3d030107042730250201010420"
-          ) + d
-          with open("ec_key.der", "wb") as f:
-              f.write(der)
-
-          subprocess.run([
-              "openssl", "req", "-new", "-x509",
-              "-key", "ec_key.der", "-keyform", "DER",
-              "-out", "cert.pem",
-              "-days", "10000",
-              "-set_serial", "0x1234567890ABCDEF",
-              "-subj", "/CN=MojZegarPogoda/O=Personal/C=PL"
-          ], check=True)
-
-          subprocess.run([
-              "openssl", "pkcs12", "-export",
-              "-in", "cert.pem",
-              "-inkey", "ec_key.der", "-keyform", "DER",
-              "-out", "persistent_debug.jks",
-              "-name", "mojzegar_key",
-              "-passout", "pass:mojzegar_password"
-          ], check=True)
-
-          os.remove("ec_key.der")
-          os.remove("cert.pem")
-          EOF
+          SEED_HEX=$(printf "MojZegarPogoda_EC_Key_Seed_2026_v1" | sha256sum | awk '{print $1}')
+          DER_HEX="3041020100301306072a8648ce3d020106082a8648ce3d030107042730250201010420${SEED_HEX}"
+          echo "$DER_HEX" | xxd -r -p > ec_key.der
+          openssl pkey -in ec_key.der -inform DER -out ec_key.pem
+          openssl req -new -x509 -key ec_key.pem -out cert.pem -days 10000 -set_serial 0x1234567890ABCDEF -subj "/CN=MojZegarPogoda/O=Personal/C=PL"
+          openssl pkcs12 -export -in cert.pem -inkey ec_key.pem -out persistent_debug.jks -name mojzegar_key -passout pass:mojzegar_password
+          rm -f ec_key.der ec_key.pem cert.pem
           keytool -list -v -keystore persistent_debug.jks -storepass mojzegar_password | grep "SHA256:"
 
       - name: Build Debug APK
