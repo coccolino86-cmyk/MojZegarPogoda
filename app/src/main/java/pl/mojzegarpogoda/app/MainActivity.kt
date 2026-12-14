@@ -9,6 +9,7 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -19,16 +20,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.glance.appwidget.updateAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import pl.mojzegarpogoda.app.data.CalendarEventInfo
 import pl.mojzegarpogoda.app.data.DeviceInfoRepository
@@ -56,10 +58,9 @@ import pl.mojzegarpogoda.app.data.WidgetSettings
 import pl.mojzegarpogoda.app.util.PolishCalendarHelper
 import pl.mojzegarpogoda.app.util.WeatherMapper
 import pl.mojzegarpogoda.app.widget.TransparentWeatherWidget
+import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneOffset
-import java.time.ZonedDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -172,7 +173,7 @@ fun MainWeatherApp() {
                             text = if (selectedTab == 0) {
                                 LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl", "PL")))
                             } else {
-                                "Płynna regulacja co 5 min (0 – +4h)"
+                                "Radar opadów na żywo + prognoza co 10 min"
                             },
                             fontSize = 12.sp,
                             color = Color(0xFF94A3B8)
@@ -532,8 +533,18 @@ private fun ForecastTabContent(
     }
 }
 
+private class RadarJsBridge(
+    private val onFramesLoaded: (List<Long>, Int) -> Unit
+) {
+    @JavascriptInterface
+    fun onRadarReady(timestampsCsv: String, nowIndex: Int) {
+        val list = timestampsCsv.split(",")
+            .mapNotNull { it.trim().toLongOrNull() }
+        onFramesLoaded(list, nowIndex)
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RadarTabContent(
     padding: PaddingValues,
@@ -541,54 +552,53 @@ private fun RadarTabContent(
     longitude: Double,
     cityName: String
 ) {
-    val layers = listOf(
-        "rain" to "Opady (+1h…)",
-        "radar" to "Radar (wstecz)",
-        "clouds" to "Chmury",
-        "wind" to "Wiatr",
-        "temp" to "Temp."
-    )
-    var selectedOverlay by remember { mutableStateOf("rain") }
+    var frameTimestamps by remember { mutableStateOf<List<Long>>(emptyList()) }
+    var nowFrameIndex by remember { mutableStateOf(0) }
+    var currentFrameIndex by remember { mutableStateOf(0) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-    // sliderMinutesOffset zmienia się płynnie co 5 min podczas przeciągania palcem (0..240),
-    // natomiast appliedMinutesOffset aktualizuje URL mapy po puszczeniu suwaka lub kliknięciu przycisku.
-    var sliderMinutesOffset by remember { mutableStateOf(0) }
-    var appliedMinutesOffset by remember { mutableStateOf(0) }
-
-    val targetLocalTime = remember(sliderMinutesOffset) {
-        LocalTime.now().plusMinutes(sliderMinutesOffset.toLong())
-            .format(DateTimeFormatter.ofPattern("HH:mm"))
+    val timeFormatter = remember {
+        DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
     }
 
-    val offsetLabel = remember(sliderMinutesOffset) {
-        if (sliderMinutesOffset == 0) {
-            "Teraz"
-        } else {
-            val h = sliderMinutesOffset / 60
-            val m = sliderMinutesOffset % 60
-            when {
-                h > 0 && m > 0 -> "+${h}h ${m}m"
-                h > 0 -> "+${h}h"
-                else -> "+${m}m"
+    // Automatyczna pętla odtwarzania po kliknięciu przycisku Play
+    LaunchedEffect(isPlaying, frameTimestamps) {
+        if (isPlaying && frameTimestamps.isNotEmpty()) {
+            while (isPlaying) {
+                delay(550L)
+                val nextIdx = if (currentFrameIndex + 1 < frameTimestamps.size) {
+                    currentFrameIndex + 1
+                } else {
+                    nowFrameIndex.coerceIn(0, frameTimestamps.lastIndex)
+                }
+                currentFrameIndex = nextIdx
+                webViewRef?.evaluateJavascript("window.setRadarFrame($nextIdx);", null)
             }
         }
     }
 
-    val calendarParam = remember(appliedMinutesOffset) {
-        if (appliedMinutesOffset == 0) {
-            "now"
+    val currentFrameInfo = remember(frameTimestamps, currentFrameIndex, nowFrameIndex) {
+        if (frameTimestamps.isEmpty()) {
+            "Ładowanie klatek radaru..."
         } else {
-            ZonedDateTime.now(ZoneOffset.UTC)
-                .plusMinutes(appliedMinutesOffset.toLong())
-                .format(DateTimeFormatter.ofPattern("yyyyMMddHHmm"))
+            val safeIdx = currentFrameIndex.coerceIn(0, frameTimestamps.lastIndex)
+            val safeNow = nowFrameIndex.coerceIn(0, frameTimestamps.lastIndex)
+            val ts = frameTimestamps[safeIdx]
+            val nowTs = frameTimestamps[safeNow]
+            val timeStr = timeFormatter.format(Instant.ofEpochSecond(ts))
+            val diffMin = ((ts - nowTs) / 60L).toInt()
+            val relLabel = when {
+                diffMin == 0 -> "Teraz"
+                diffMin > 0 -> "+${diffMin} min (prognoza)"
+                else -> "${diffMin} min (historia)"
+            }
+            "$timeStr • $relLabel"
         }
     }
 
-    val embedUrl = remember(latitude, longitude, selectedOverlay, calendarParam) {
-        "https://embed.windy.com/embed2.html?lat=$latitude&lon=$longitude&detailLat=$latitude&detailLon=$longitude" +
-            "&width=650&height=650&zoom=7&level=surface&overlay=$selectedOverlay&product=iconEu" +
-            "&menu=&message=true&marker=true&calendar=$calendarParam&pressure=true&type=map&location=coordinates" +
-            "&detail=&metricWind=km%2Fh&metricTemp=%C2%B0C&radarRange=-1"
+    val radarHtml = remember(latitude, longitude, cityName) {
+        buildLeafletRainViewerHtml(latitude, longitude, cityName)
     }
 
     Column(
@@ -597,36 +607,6 @@ private fun RadarTabContent(
             .padding(padding)
             .padding(horizontal = 12.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            layers.forEach { (key, label) ->
-                val isSelected = selectedOverlay == key
-                FilterChip(
-                    selected = isSelected,
-                    onClick = { selectedOverlay = key },
-                    label = {
-                        Text(
-                            text = label,
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            maxLines = 1
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF0284C7),
-                        selectedLabelColor = Color.White,
-                        containerColor = Color(0xFF1E293B),
-                        labelColor = Color(0xFFCBD5E1)
-                    )
-                )
-            }
-        }
-
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -645,37 +625,31 @@ private fun RadarTabContent(
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
-                        settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = true
                         webChromeClient = WebChromeClient()
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                super.onPageFinished(view, url)
-                                view?.evaluateJavascript(
-                                    """
-                                    (function() {
-                                        var style = document.createElement('style');
-                                        style.innerHTML = '#bottom, .progress-bar, #playpause { display: none !important; opacity: 0 !important; pointer-events: none !important; }';
-                                        document.head.appendChild(style);
-                                    })();
-                                    """.trimIndent(),
-                                    null
-                                )
-                            }
-                        }
-                        loadUrl(embedUrl)
+                        webViewClient = WebViewClient()
+                        addJavascriptInterface(
+                            RadarJsBridge { list, nowIdx ->
+                                post {
+                                    frameTimestamps = list
+                                    nowFrameIndex = nowIdx.coerceIn(0, (list.size - 1).coerceAtLeast(0))
+                                    currentFrameIndex = nowFrameIndex
+                                }
+                            },
+                            "AndroidRadar"
+                        )
+                        loadDataWithBaseURL("https://www.rainviewer.com/", radarHtml, "text/html", "UTF-8", null)
+                        webViewRef = this
                     }
                 },
-                update = { webView ->
-                    if (webView.url != embedUrl) {
-                        webView.loadUrl(embedUrl)
-                    }
+                update = { view ->
+                    webViewRef = view
                 }
             )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        // Dynamiczny panel sterowania klatkami radaru na żywo
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -692,57 +666,82 @@ private fun RadarTabContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Czas prognozy: $offsetLabel ($targetLocalTime)",
+                        text = currentFrameInfo,
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "$cityName • ICON-EU",
+                        text = "$cityName • RainViewer",
                         color = Color(0xFF94A3B8),
                         fontSize = 11.sp
                     )
                 }
 
-                // Płynny suwak od 0 do 240 minut (z krokiem co 5 minut, bez przeskakiwania co godzinę)
-                Slider(
-                    value = sliderMinutesOffset.toFloat(),
-                    onValueChange = { rawMinutes ->
-                        val snapped5Min = ((rawMinutes / 5f).roundToInt() * 5).coerceIn(0, 240)
-                        if (snapped5Min != sliderMinutesOffset) {
-                            sliderMinutesOffset = snapped5Min
-                        }
-                    },
-                    onValueChangeFinished = {
-                        appliedMinutesOffset = sliderMinutesOffset
-                    },
-                    valueRange = 0f..240f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color(0xFF38BDF8),
-                        activeTrackColor = Color(0xFF0284C7),
-                        inactiveTrackColor = Color(0xFF334155)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { isPlaying = !isPlaying },
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (isPlaying) "Pauza" else "Odtwórz",
+                            tint = Color(0xFF38BDF8)
+                        )
+                    }
 
-                // Szybkie przyciski skoku dokładnie co 1 godzinę
+                    val maxIndex = (frameTimestamps.size - 1).coerceAtLeast(1)
+                    Slider(
+                        value = currentFrameIndex.coerceIn(0, maxIndex).toFloat(),
+                        onValueChange = { raw ->
+                            isPlaying = false
+                            val idx = raw.roundToInt().coerceIn(0, maxIndex)
+                            if (idx != currentFrameIndex) {
+                                currentFrameIndex = idx
+                                // Natychmiastowe przełączenie klatki chmur w pamięci podczas ruchu palcem
+                                webViewRef?.evaluateJavascript("window.setRadarFrame($idx);", null)
+                            }
+                        },
+                        valueRange = 0f..maxIndex.toFloat(),
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color(0xFF38BDF8),
+                            activeTrackColor = Color(0xFF0284C7),
+                            inactiveTrackColor = Color(0xFF334155)
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // Szybkie przyciski skoku czasowego względem chwili obecnej
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val stepsList = listOf(
+                    val quickOffsetsMin = listOf(
+                        -60 to "-1h",
                         0 to "Teraz",
-                        60 to "+1h",
-                        120 to "+2h",
-                        180 to "+3h",
-                        240 to "+4h"
+                        20 to "+20m",
+                        40 to "+40m",
+                        60 to "+1h"
                     )
-                    stepsList.forEach { (minutesStep, label) ->
-                        val isSelected = sliderMinutesOffset == minutesStep
+                    quickOffsetsMin.forEach { (offsetMin, label) ->
+                        val targetIdx = if (frameTimestamps.isNotEmpty()) {
+                            val nowTs = frameTimestamps[nowFrameIndex.coerceIn(0, frameTimestamps.lastIndex)]
+                            val targetTs = nowTs + offsetMin * 60L
+                            frameTimestamps.indices.minByOrNull { kotlin.math.abs(frameTimestamps[it] - targetTs) } ?: nowFrameIndex
+                        } else {
+                            0
+                        }
+                        val isSelected = frameTimestamps.isNotEmpty() && currentFrameIndex == targetIdx
+
                         Button(
                             onClick = {
-                                sliderMinutesOffset = minutesStep
-                                appliedMinutesOffset = minutesStep
+                                isPlaying = false
+                                currentFrameIndex = targetIdx
+                                webViewRef?.evaluateJavascript("window.setRadarFrame($targetIdx);", null)
                             },
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(10.dp),
@@ -766,6 +765,86 @@ private fun RadarTabContent(
             }
         }
     }
+}
+
+private fun buildLeafletRainViewerHtml(lat: Double, lon: Double, cityName: String): String {
+    val safeCity = cityName.replace("'", "")
+    return """
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+          <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+          <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+          <style>
+            html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #0f172a; }
+            .leaflet-control-attribution { display: none !important; }
+          </style>
+        </head>
+        <body>
+          <div id="map"></div>
+          <script>
+            var map = L.map('map', { zoomControl: true }).setView([$lat, $lon], 8);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+              subdomains: 'abcd',
+              maxZoom: 14
+            }).addTo(map);
+
+            L.circleMarker([$lat, $lon], {
+              radius: 7,
+              fillColor: '#38bdf8',
+              color: '#ffffff',
+              weight: 2,
+              opacity: 1,
+              fillOpacity: 0.95
+            }).addTo(map).bindPopup('$safeCity');
+
+            var radarLayers = [];
+            var activeIndex = 0;
+
+            window.setRadarFrame = function(idx) {
+              if (!radarLayers.length) return;
+              if (idx < 0) idx = 0;
+              if (idx >= radarLayers.length) idx = radarLayers.length - 1;
+              if (activeIndex !== idx && radarLayers[activeIndex]) {
+                radarLayers[activeIndex].setOpacity(0);
+              }
+              activeIndex = idx;
+              if (radarLayers[activeIndex]) {
+                radarLayers[activeIndex].setOpacity(0.78);
+              }
+            };
+
+            fetch('https://api.rainviewer.com/public/weather-maps.json')
+              .then(function(r) { return r.json(); })
+              .then(function(data) {
+                var host = data.host || 'https://tilecache.rainviewer.com';
+                var past = (data.radar && data.radar.past) ? data.radar.past.slice(-6) : [];
+                var nowcast = (data.radar && data.radar.nowcast) ? data.radar.nowcast : [];
+                var allFrames = past.concat(nowcast);
+                var nowIdx = past.length > 0 ? past.length - 1 : 0;
+
+                allFrames.forEach(function(frame, i) {
+                  var layer = L.tileLayer(host + frame.path + '/256/{z}/{x}/{y}/2/1_1.png', {
+                    tileSize: 256,
+                    opacity: (i === nowIdx) ? 0.78 : 0,
+                    zIndex: 10 + i
+                  });
+                  layer.addTo(map);
+                  radarLayers.push(layer);
+                });
+
+                activeIndex = nowIdx;
+                var csv = allFrames.map(function(f) { return f.time; }).join(',');
+                if (window.AndroidRadar) {
+                  window.AndroidRadar.onRadarReady(csv, nowIdx);
+                }
+              })
+              .catch(function(err) { console.error(err); });
+          </script>
+        </body>
+        </html>
+    """.trimIndent()
 }
 
 @SuppressLint("MissingPermission")
