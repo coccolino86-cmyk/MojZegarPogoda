@@ -800,8 +800,8 @@ private fun buildLeafletRainViewerHtml(lat: Double, lon: Double, cityName: Strin
             <div><span class="dot" style="background:#ef4444;"></span>Burza / grad ⚡</div>
           </div>
           <script>
-            var map = L.map('map', { zoomControl: true }).setView([$lat, $lon], 7);
-            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 14, className: 'base-map-tiles' }).addTo(map);
+            var map = L.map('map', { zoomControl: true, minZoom: 4, maxZoom: 10 }).setView([$lat, $lon], 7);
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 10, className: 'base-map-tiles' }).addTo(map);
             var userIcon = L.divIcon({ className: '', html: '<div class="pulse-marker"></div>', iconSize: [14, 14], iconAnchor: [7, 7] });
             L.marker([$lat, $lon], { icon: userIcon }).addTo(map).bindPopup('$safeCity');
             var radarLayers = [];
@@ -824,7 +824,12 @@ private fun buildLeafletRainViewerHtml(lat: Double, lon: Double, cityName: Strin
                 var nowIdx = past.length > 0 ? past.length - 1 : 0;
                 allFrames.forEach(function(frame, i) {
                   var layer = L.tileLayer(host + frame.path + '/256/{z}/{x}/{y}/2/1_1.png', {
-                    tileSize: 256, opacity: (i === nowIdx) ? 0.82 : 0, zIndex: 10 + i, className: 'radar-tile-layer'
+                    tileSize: 256,
+                    maxNativeZoom: 7,
+                    maxZoom: 10,
+                    opacity: (i === nowIdx) ? 0.82 : 0,
+                    zIndex: 10 + i,
+                    className: 'radar-tile-layer'
                   });
                   layer.addTo(map);
                   radarLayers.push(layer);
