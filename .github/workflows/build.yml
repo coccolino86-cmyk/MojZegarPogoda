@@ -35,23 +35,49 @@ jobs:
       - name: Create Deterministic Signing Key
         working-directory: ${{ steps.proj.outputs.dir }}
         run: |
-          python3 -c '
-          import hashlib
+          python3 - << 'EOF'
+          import hashlib, datetime
+          from cryptography import x509
+          from cryptography.x509.oid import NameOID
+          from cryptography.hazmat.primitives import hashes, serialization
+          from cryptography.hazmat.primitives.asymmetric import ec
+
+          # Deterministyczny klucz prywatny EC P-256 ze stałego ziarna
           seed = b"MojZegarPogoda_Coccolino86_Permanent_Key_2026"
-          # Deterministyczny klucz EC P-256 ze stałego ziarna (zawsze identyczny!)
           d = int.from_bytes(hashlib.sha256(seed).digest(), "big")
           n = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
-          d = (d % (n - 1)) + 1
-          # Zapis klucza prywatnego SEC1 EC w formacie DER -> PEM
-          priv_bytes = d.to_bytes(32, "big")
-          der = bytes.fromhex("30770201010420") + priv_bytes + bytes.fromhex("a00a06082a8648ce3d030107")
-          import base64
-          pem = "-----BEGIN EC PRIVATE KEY-----\n" + base64.encodebytes(der).decode() + "-----END EC PRIVATE KEY-----\n"
-          open("key.pem", "w").write(pem)
-          '
-          openssl req -new -x509 -key key.pem -out cert.pem -days 10000 -subj "/CN=MojZegar/O=Android/C=PL" -set_serial 123456789
-          openssl pkcs12 -export -in cert.pem -inkey key.pem -out persistent_debug.jks -name mojzegar_key -passout pass:mojzegar_password
-          rm -f key.pem cert.pem
+          private_value = (d % (n - 1)) + 1
+          private_key = ec.derive_private_key(private_value, ec.SECP256R1())
+
+          # Stały certyfikat X.509 z identyczną datą i numerem seryjnym
+          subject = issuer = x509.Name([
+              x509.NameAttribute(NameOID.COUNTRY_NAME, "PL"),
+              x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Android"),
+              x509.NameAttribute(NameOID.COMMON_NAME, "MojZegar"),
+          ])
+          cert = (
+              x509.CertificateBuilder()
+              .subject_name(subject)
+              .issuer_name(issuer)
+              .public_key(private_key.public_key())
+              .serial_number(123456789)
+              .not_valid_before(datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc))
+              .not_valid_after(datetime.datetime(2050, 1, 1, tzinfo=datetime.timezone.utc))
+              .sign(private_key, hashes.SHA256())
+          )
+
+          # Zapis bezpośrednio do pliku PKCS12 (.jks)
+          p12 = serialization.pkcs12.serialize_key_and_certificates(
+              name=b"mojzegar_key",
+              key=private_key,
+              cert=cert,
+              cas=None,
+              encryption_algorithm=serialization.BestAvailableEncryption(b"mojzegar_password"),
+          )
+          with open("persistent_debug.jks", "wb") as f:
+              f.write(p12)
+          print("Wygenerowano stały klucz persistent_debug.jks!")
+          EOF
 
       - name: Accept Android SDK Licenses
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
