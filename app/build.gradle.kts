@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+
 android {
     namespace = "pl.mojzegarpogoda.app"
     compileSdk = 34
@@ -11,15 +13,33 @@ android {
         applicationId = "pl.mojzegarpogoda.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 100 + ciRunNumber
+        versionName = "1.1.$ciRunNumber"
 
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
+    signingConfigs {
+        create("persistentDebug") {
+            val ksFile = file("${rootProject.projectDir}/persistent_debug.jks")
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                storePassword = "mojzegar_password"
+                keyAlias = "mojzegar_key"
+                keyPassword = "mojzegar_password"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            val ksFile = file("${rootProject.projectDir}/persistent_debug.jks")
+            if (ksFile.exists()) {
+                signingConfig = signingConfigs.getByName("persistentDebug")
+            }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
