@@ -27,44 +27,34 @@ jobs:
           python3 - << 'EOF'
           import hashlib, subprocess, os
 
-          # Deterministyczne generowanie zawsze tej samej pary kluczy RSA-2048 i certyfikatu X.509
-          seed = b"MojZegarPogoda_Deterministic_Key_Seed_2026_v1"
-          rand_bytes = b""
-          counter = 0
-          while len(rand_bytes) < 65536:
-              rand_bytes += hashlib.sha512(seed + counter.to_bytes(4, "big")).digest()
-              counter += 1
+          # 32-bajtowy deterministyczny skalar EC P-256 (zero losowości OS)
+          d = hashlib.sha256(b"MojZegarPogoda_EC_Key_Seed_2026_v1").digest()
+          # Nagłówek PKCS#8 SEC1 dla prime256v1 (dokładnie 36 bajtów przed 32-bajtowym kluczem)
+          der = bytes.fromhex(
+              "3041020100301306072a8648ce3d020106082a8648ce3d030107042730250201010420"
+          ) + d
+          with open("ec_key.der", "wb") as f:
+              f.write(der)
 
-          with open("det_rand.bin", "wb") as f:
-              f.write(rand_bytes)
-
-          # Generowanie stałego klucza prywatnego RSA
-          subprocess.run([
-              "openssl", "genrsa", "-rand", "det_rand.bin", "-out", "private.pem", "2048"
-          ], check=True)
-
-          # Generowanie samopodpisanego certyfikatu ze stałą datą ważności i stałym numerem seryjnym
           subprocess.run([
               "openssl", "req", "-new", "-x509",
-              "-key", "private.pem",
+              "-key", "ec_key.der", "-keyform", "DER",
               "-out", "cert.pem",
               "-days", "10000",
               "-set_serial", "0x1234567890ABCDEF",
               "-subj", "/CN=MojZegarPogoda/O=Personal/C=PL"
           ], check=True)
 
-          # Eksport do pliku PKCS#12 (.jks)
           subprocess.run([
               "openssl", "pkcs12", "-export",
               "-in", "cert.pem",
-              "-inkey", "private.pem",
+              "-inkey", "ec_key.der", "-keyform", "DER",
               "-out", "persistent_debug.jks",
               "-name", "mojzegar_key",
               "-passout", "pass:mojzegar_password"
           ], check=True)
 
-          os.remove("det_rand.bin")
-          os.remove("private.pem")
+          os.remove("ec_key.der")
           os.remove("cert.pem")
           EOF
           keytool -list -v -keystore persistent_debug.jks -storepass mojzegar_password | grep "SHA256:"
