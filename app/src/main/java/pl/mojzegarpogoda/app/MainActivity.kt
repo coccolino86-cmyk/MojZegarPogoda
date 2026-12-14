@@ -25,9 +25,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -118,14 +117,14 @@ fun MainWeatherApp() {
     val weatherRepo = remember { WeatherRepository(context) }
     val deviceRepo = remember { DeviceInfoRepository(context) }
 
-    var weather by remember { mutableStateOf(settingsRepo.getCachedWeather()) }
-    var settings by remember { mutableStateOf(settingsRepo.getSettings()) }
-    var fontScale by remember { mutableFloatStateOf(WidgetFontPrefs.getFontScale(context)) }
+    var weather by remember { mutableStateOf(WeatherState()) }
+    var settings by remember { mutableStateOf(WidgetSettings()) }
+    var fontScale by remember { mutableStateOf(WidgetFontPrefs.getFontScale(context)) }
     var nextAlarm by remember { mutableStateOf(deviceRepo.getNextAlarmTime()) }
     var events by remember { mutableStateOf(deviceRepo.getUpcomingEvents(5)) }
     var isRefreshing by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Prognoza, 1 = Radar
+    var selectedTab by remember { mutableStateOf(0) } // 0 = Prognoza, 1 = Radar
     var coords by remember { mutableStateOf(getLastKnownCoordinates(context)) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -143,6 +142,9 @@ fun MainWeatherApp() {
     }
 
     LaunchedEffect(Unit) {
+        weather = settingsRepo.getCachedWeather()
+        settings = settingsRepo.getSettings()
+
         val neededPermissions = mutableListOf<String>()
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             neededPermissions.add(Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -189,12 +191,8 @@ fun MainWeatherApp() {
                 },
                 actions = {
                     if (selectedTab == 1) {
-                        IconButton(onClick = { openExternalWindyApp(context, coords.first, coords.second) }) {
-                            Icon(
-                                Icons.Default.OpenInNew,
-                                contentDescription = "Otwórz w aplikacji Windy",
-                                tint = Color(0xFF38BDF8)
-                            )
+                        TextButton(onClick = { openExternalWindyApp(context, coords.first, coords.second) }) {
+                            Text("Windy", color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold)
                         }
                     }
                     IconButton(onClick = {
@@ -225,7 +223,7 @@ fun MainWeatherApp() {
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Default.Cloud, contentDescription = "Prognoza") },
+                    icon = { Icon(Icons.Default.Home, contentDescription = "Prognoza") },
                     label = { Text("Prognoza", fontWeight = FontWeight.SemiBold) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Color(0xFF38BDF8),
@@ -238,7 +236,7 @@ fun MainWeatherApp() {
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.LocationOn, contentDescription = "Radar na żywo") },
+                    icon = { Icon(Icons.Default.Place, contentDescription = "Radar na żywo") },
                     label = { Text("Radar", fontWeight = FontWeight.SemiBold) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Color(0xFF38BDF8),
@@ -283,8 +281,8 @@ fun MainWeatherApp() {
             },
             onSettingsChanged = { updated ->
                 settings = updated
-                settingsRepo.saveSettings(updated)
                 scope.launch {
+                    settingsRepo.updateSettings { updated }
                     TransparentWeatherWidget().updateAll(context)
                 }
             }
@@ -348,7 +346,7 @@ private fun ForecastTabContent(
                                 color = Color(0xFFE2E8F0)
                             )
                             Text(
-                                text = "Odczuwalna ${weather.apparentTemperature}°  •  Max ${weather.tempMax}° / Min${weather.tempMin}°",
+                                text = "Odczuwalna ${weather.apparentTemperature}°  •  Max ${weather.tempMax}° / Min ${weather.tempMin}°",
                                 fontSize = 13.sp,
                                 color = Color(0xFF94A3B8)
                             )
@@ -383,7 +381,7 @@ private fun ForecastTabContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                InfoCard("Ciśnienie", "${weather.pressureHpa} hPa${weather.pressureTrend}", Modifier.weight(1f))
+                InfoCard("Ciśnienie", "${weather.pressureHpa} hPa ${weather.pressureTrend}", Modifier.weight(1f))
                 InfoCard("Wilgotność", "${weather.humidityPercent}%", Modifier.weight(1f))
                 InfoCard("Wiatr", "${weather.windSpeedKmh} km/h", Modifier.weight(1f))
                 InfoCard("Jakość (AQI)", "${weather.aqiValue} (${weather.aqiLabel})", Modifier.weight(1f))
@@ -489,19 +487,13 @@ private fun ForecastTabContent(
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier.width(64.dp)
                                 )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Image(
-                                        painter = painterResource(WeatherMapper.getWeatherIconRes(day.weatherCode, true)),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                    if (day.precipitationProbMax > 10) {
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("${day.precipitationProbMax}%", color = Color(0xFF38BDF8), fontSize = 12.sp)
-                                    }
-                                }
+                                Image(
+                                    painter = painterResource(WeatherMapper.getWeatherIconRes(day.weatherCode, true)),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(26.dp)
+                                )
                                 Text(
-                                    text = "${day.tempMax}° /${day.tempMin}°",
+                                    text = "${day.tempMax}° / ${day.tempMin}°",
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -551,6 +543,7 @@ private fun ForecastTabContent(
 }
 
 @SuppressLint("SetJavaScriptEnabled")
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RadarTabContent(
     padding: PaddingValues,
