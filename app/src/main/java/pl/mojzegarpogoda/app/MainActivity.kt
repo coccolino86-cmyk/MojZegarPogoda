@@ -171,7 +171,7 @@ fun MainWeatherApp() {
                             text = if (selectedTab == 0) {
                                 LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl", "PL")))
                             } else {
-                                "Mapa Polski + animowany radar opadów i śniegu"
+                                "Radar na żywo (-1h) + prognoza ikon (0 – +3h)"
                             },
                             fontSize = 12.sp,
                             color = Color(0xFF94A3B8)
@@ -526,12 +526,11 @@ private fun ForecastTabContent(
 }
 
 private class RadarJsBridge(
-    private val onFramesLoaded: (List<Long>, Int) -> Unit
+    private val onStatusUpdate: (String) -> Unit
 ) {
     @JavascriptInterface
-    fun onRadarReady(timestampsCsv: String, nowIndex: Int) {
-        val list = timestampsCsv.split(",").mapNotNull { it.trim().toLongOrNull() }
-        onFramesLoaded(list, nowIndex)
+    fun onTimeChanged(label: String) {
+        onStatusUpdate(label)
     }
 }
 
@@ -543,52 +542,59 @@ private fun RadarTabContent(
     longitude: Double,
     cityName: String
 ) {
-    var frameTimestamps by remember { mutableStateOf<List<Long>>(emptyList()) }
-    var nowFrameIndex by remember { mutableStateOf(0) }
-    var currentFrameIndex by remember { mutableStateOf(0) }
+    // Zakres osi czasu w minutach: od -60 min (historia radaru) przez 0 (Teraz) do +180 min (+3h prognoza co 15 min)
+    var selectedOffsetMinutes by remember { mutableStateOf(0) }
     var isPlaying by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var jsStatusText by remember { mutableStateOf<String?>(null) }
 
     val timeFormatter = remember {
         DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
     }
 
-    LaunchedEffect(isPlaying, frameTimestamps) {
-        if (isPlaying && frameTimestamps.isNotEmpty()) {
-            while (isPlaying) {
-                delay(550L)
-                val nextIdx = if (currentFrameIndex + 1 < frameTimestamps.size) {
-                    currentFrameIndex + 1
-                } else {
-                    nowFrameIndex.coerceIn(0, frameTimestamps.lastIndex)
+    // Natychmiastowe przeliczanie godziny oraz etykiety w Compose przy każdym ruchu suwaka lub kliknięciu przycisku
+    val headerTimeLabel = remember(selectedOffsetMinutes) {
+        val targetInstant = Instant.now().plusSeconds(selectedOffsetMinutes * 60L)
+        val formattedTime = timeFormatter.format(targetInstant)
+        val relText = when {
+            selectedOffsetMinutes == 0 -> "Teraz (na żywo)"
+            selectedOffsetMinutes < 0 -> "${selectedOffsetMinutes} min (radar wstecz)"
+            else -> {
+                val h = selectedOffsetMinutes / 60
+                val m = selectedOffsetMinutes % 60
+                val span = when {
+                    h > 0 && m > 0 -> "+${h}h ${m}m"
+                    h > 0 -> "+${h}h"
+                    else -> "+${m}m"
                 }
-                currentFrameIndex = nextIdx
-                webViewRef?.evaluateJavascript("window.setRadarFrame($nextIdx);", null)
+                "$span (prognoza)"
             }
         }
+        "$formattedTime • $relText"
     }
 
-    val currentFrameInfo = remember(frameTimestamps, currentFrameIndex, nowFrameIndex) {
-        if (frameTimestamps.isEmpty()) {
-            "Ładowanie mapy i radaru..."
-        } else {
-            val safeIdx = currentFrameIndex.coerceIn(0, frameTimestamps.lastIndex)
-            val safeNow = nowFrameIndex.coerceIn(0, frameTimestamps.lastIndex)
-            val ts = frameTimestamps[safeIdx]
-            val nowTs = frameTimestamps[safeNow]
-            val timeStr = timeFormatter.format(Instant.ofEpochSecond(ts))
-            val diffMin = ((ts - nowTs) / 60L).toInt()
-            val relLabel = when {
-                diffMin == 0 -> "Teraz"
-                diffMin > 0 -> "+${diffMin} min (prognoza)"
-                else -> "${diffMin} min (historia)"
+    fun applyOffsetToMap(minutes: Int) {
+        val clamped = minutes.coerceIn(-60, 180)
+        selectedOffsetMinutes = clamped
+        webViewRef?.evaluateJavascript("window.setTimelineOffset($clamped);", null)
+    }
+
+    LaunchedEffect(isPlaying) {
+        if (isPlaying) {
+            while (isPlaying) {
+                delay(650L)
+                val next = if (selectedOffsetMinutes + 15 <= 180) {
+                    selectedOffsetMinutes + 15
+                } else {
+                    -60
+                }
+                applyOffsetToMap(next)
             }
-            "$timeStr • $relLabel"
         }
     }
 
     val radarHtml = remember(latitude, longitude, cityName) {
-        buildLeafletRainViewerHtml(latitude, longitude, cityName)
+        buildLeafletRadarAndForecastHtml(latitude, longitude, cityName)
     }
 
     Column(
@@ -616,16 +622,12 @@ private fun RadarTabContent(
                         settings.domStorageEnabled = true
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        settings.userAgentString = "MojZegarPogodaAndroid/1.1 (https://github.com)"
+                        settings.userAgentString = "MojZegarPogodaAndroid/1.2 (https://github.com)"
                         webChromeClient = WebChromeClient()
                         webViewClient = WebViewClient()
                         addJavascriptInterface(
-                            RadarJsBridge { list, nowIdx ->
-                                post {
-                                    frameTimestamps = list
-                                    nowFrameIndex = nowIdx.coerceIn(0, (list.size - 1).coerceAtLeast(0))
-                                    currentFrameIndex = nowFrameIndex
-                                }
+                            RadarJsBridge { info ->
+                                post { jsStatusText = info }
                             },
                             "AndroidRadar"
                         )
@@ -657,13 +659,13 @@ private fun RadarTabContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = currentFrameInfo,
+                        text = headerTimeLabel,
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "🌧️ Deszcz  ❄️ Śnieg  ⛈️ Burza",
+                        text = jsStatusText ?: "🌧️ Deszcz  ❄️ Śnieg  ⚡ Burza",
                         color = Color(0xFFBAE6FD),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
@@ -687,18 +689,17 @@ private fun RadarTabContent(
                         )
                     }
 
-                    val maxIndex = (frameTimestamps.size - 1).coerceAtLeast(1)
+                    // Płynny suwak od -60 min do +180 min z krokiem co 5 minut
                     Slider(
-                        value = currentFrameIndex.coerceIn(0, maxIndex).toFloat(),
+                        value = selectedOffsetMinutes.toFloat(),
                         onValueChange = { raw ->
                             isPlaying = false
-                            val idx = raw.roundToInt().coerceIn(0, maxIndex)
-                            if (idx != currentFrameIndex) {
-                                currentFrameIndex = idx
-                                webViewRef?.evaluateJavascript("window.setRadarFrame($idx);", null)
+                            val snapped5 = ((raw / 5f).roundToInt() * 5).coerceIn(-60, 180)
+                            if (snapped5 != selectedOffsetMinutes) {
+                                applyOffsetToMap(snapped5)
                             }
                         },
-                        valueRange = 0f..maxIndex.toFloat(),
+                        valueRange = -60f..180f,
                         colors = SliderDefaults.colors(
                             thumbColor = Color(0xFF38BDF8),
                             activeTrackColor = Color(0xFF0284C7),
@@ -708,32 +709,24 @@ private fun RadarTabContent(
                     )
                 }
 
+                // Niezawodne przyciski szybkiego skoku (zawsze reagują i wracają do Teraz)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val quickOffsetsMin = listOf(
+                    val quickButtons = listOf(
                         -60 to "-1h",
                         0 to "Teraz",
-                        20 to "+20m",
-                        40 to "+40m",
-                        60 to "+1h"
+                        30 to "+30m",
+                        60 to "+1h",
+                        120 to "+2h"
                     )
-                    quickOffsetsMin.forEach { (offsetMin, label) ->
-                        val targetIdx = if (frameTimestamps.isNotEmpty()) {
-                            val nowTs = frameTimestamps[nowFrameIndex.coerceIn(0, frameTimestamps.lastIndex)]
-                            val targetTs = nowTs + offsetMin * 60L
-                            frameTimestamps.indices.minByOrNull { kotlin.math.abs(frameTimestamps[it] - targetTs) } ?: nowFrameIndex
-                        } else {
-                            0
-                        }
-                        val isSelected = frameTimestamps.isNotEmpty() && currentFrameIndex == targetIdx
-
+                    quickButtons.forEach { (targetMin, label) ->
+                        val isSelected = selectedOffsetMinutes == targetMin
                         Button(
                             onClick = {
                                 isPlaying = false
-                                currentFrameIndex = targetIdx
-                                webViewRef?.evaluateJavascript("window.setRadarFrame($targetIdx);", null)
+                                applyOffsetToMap(targetMin)
                             },
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(10.dp),
@@ -759,7 +752,7 @@ private fun RadarTabContent(
     }
 }
 
-private fun buildLeafletRainViewerHtml(lat: Double, lon: Double, cityName: String): String {
+private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName: String): String {
     val safeCity = cityName.replace("'", "")
     return """
         <!DOCTYPE html>
@@ -772,7 +765,7 @@ private fun buildLeafletRainViewerHtml(lat: Double, lon: Double, cityName: Strin
             html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #1e293b; }
             .leaflet-control-attribution { display: none !important; }
             .base-map-tiles { filter: invert(90%) hue-rotate(180deg) brightness(95%) contrast(115%); }
-            .radar-tile-layer { transition: opacity 0.25s ease-in-out; }
+            .radar-tile-layer { transition: opacity 0.2s ease-in-out; }
             .pulse-marker {
               width: 14px; height: 14px; background: #38bdf8; border: 2px solid #ffffff; border-radius: 50%;
               box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.85); animation: pulseRing 2s infinite;
@@ -782,62 +775,178 @@ private fun buildLeafletRainViewerHtml(lat: Double, lon: Double, cityName: Strin
               70% { box-shadow: 0 0 0 14px rgba(56, 189, 248, 0); }
               100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
             }
+            .wx-badge {
+              display: flex;
+              flex-direction: column;
+              align-items: center;
+              justify-content: center;
+              background: rgba(15, 23, 42, 0.82);
+              border: 1px solid rgba(56, 189, 248, 0.45);
+              border-radius: 12px;
+              padding: 2px 6px;
+              box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+              animation: floatIcon 2.6s ease-in-out infinite;
+              pointer-events: none;
+            }
+            .wx-emoji { font-size: 18px; line-height: 20px; }
+            .wx-sub { font-size: 9px; font-weight: bold; color: #e2e8f0; font-family: sans-serif; white-space: nowrap; }
+            @keyframes floatIcon {
+              0%, 100% { transform: translateY(0px); }
+              50% { transform: translateY(-3px); }
+            }
             .legend-box {
               position: absolute; top: 10px; right: 10px; z-index: 1000;
-              background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.35);
+              background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(148, 163, 184, 0.35);
               border-radius: 10px; padding: 6px 9px; color: #f8fafc; font-family: sans-serif;
               font-size: 11px; line-height: 1.45; pointer-events: none;
             }
-            .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
           </style>
         </head>
         <body>
           <div id="map"></div>
           <div class="legend-box">
-            <div><span class="dot" style="background:#38bdf8;"></span>Lekki deszcz / mżawka</div>
-            <div><span class="dot" style="background:#a5f3fc;"></span>Śnieg / opad mieszany</div>
-            <div><span class="dot" style="background:#facc15;"></span>Ulewa</div>
-            <div><span class="dot" style="background:#ef4444;"></span>Burza / grad ⚡</div>
+            <div>🌧️ Deszcz / mżawka</div>
+            <div>❄️ Śnieg / opad mieszany</div>
+            <div>⚡ Burza / silny opad</div>
+            <div>☁️ Pochmurno / pogodnie</div>
           </div>
           <script>
-            var map = L.map('map', { zoomControl: true, minZoom: 4, maxZoom: 10 }).setView([$lat, $lon], 7);
+            var map = L.map('map', { zoomControl: true, minZoom: 5, maxZoom: 10 }).setView([$lat, $lon], 7);
             L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 10, className: 'base-map-tiles' }).addTo(map);
-            var userIcon = L.divIcon({ className: '', html: '<div class="pulse-marker"></div>', iconSize: [14, 14], iconAnchor: [7, 7] });
-            L.marker([$lat, $lon], { icon: userIcon }).addTo(map).bindPopup('$safeCity');
-            var radarLayers = [];
-            var activeIndex = 0;
-            window.setRadarFrame = function(idx) {
-              if (!radarLayers.length) return;
-              if (idx < 0) idx = 0;
-              if (idx >= radarLayers.length) idx = radarLayers.length - 1;
-              if (activeIndex !== idx && radarLayers[activeIndex]) { radarLayers[activeIndex].setOpacity(0); }
-              activeIndex = idx;
-              if (radarLayers[activeIndex]) { radarLayers[activeIndex].setOpacity(0.82); }
+
+            var userIcon = L.divIcon({
+              className: '',
+              html: '<div class="pulse-marker"></div>',
+              iconSize: [14, 14],
+              iconAnchor: [7, 7]
+            });
+            L.marker([$lat, $lon], { icon: userIcon, zIndexOffset: 900 }).addTo(map).bindPopup('$safeCity');
+
+            var radarFrames = []; // { time: epochSec, layer: TileLayer }
+            var currentOffsetMin = 0;
+
+            // Siatka 9 punktów wokół lokalizacji użytkownika dla ikon zjawisk pogodowych
+            var gridOffsets = [
+              [0.0, 0.0],
+              [0.45, 0.0], [-0.45, 0.0],
+              [0.0, 0.70], [0.0, -0.70],
+              [0.35, 0.55], [0.35, -0.55],
+              [-0.35, 0.55], [-0.35, -0.55]
+            ];
+            var gridPoints = gridOffsets.map(function(o) {
+              return { lat: ($lat + o[0]).toFixed(3), lon: ($lon + o[1]).toFixed(3) };
+            });
+            var gridWeatherData = []; // tablica odpowiedzi z Open-Meteo dla 9 punktów
+            var weatherMarkers = [];
+
+            function weatherCodeToVisual(code, precipMm, snowCm) {
+              if (code >= 95) return { emoji: '⚡', label: 'Burza' };
+              if ((snowCm && snowCm > 0.02) || (code >= 71 && code <= 77) || code === 85 || code === 86) {
+                return { emoji: '❄️', label: 'Śnieg' };
+              }
+              if ((precipMm && precipMm > 0.05) || (code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
+                return { emoji: '🌧️', label: precipMm > 0 ? precipMm.toFixed(1) + 'mm' : 'Deszcz' };
+              }
+              if (code === 3 || code === 45 || code === 48) return { emoji: '☁️', label: 'Chmury' };
+              if (code === 1 || code === 2) return { emoji: '⛅', label: 'Przejaśn.' };
+              return { emoji: '☀️', label: 'Pogodnie' };
+            }
+
+            function renderGridIcons(targetEpochSec) {
+              weatherMarkers.forEach(function(m) { map.removeLayer(m); });
+              weatherMarkers = [];
+              if (!gridWeatherData.length) return;
+
+              gridWeatherData.forEach(function(ptData, idx) {
+                if (!ptData || !ptData.minutely_15 || !ptData.minutely_15.time) return;
+                var times = ptData.minutely_15.time;
+                var bestIdx = 0;
+                var bestDiff = Infinity;
+                for (var i = 0; i < times.length; i++) {
+                  var diff = Math.abs(times[i] - targetEpochSec);
+                  if (diff < bestDiff) { bestDiff = diff; bestIdx = i; }
+                }
+                var code = ptData.minutely_15.weather_code[bestIdx];
+                var precip = ptData.minutely_15.precipitation[bestIdx] || 0;
+                var snow = ptData.minutely_15.snowfall[bestIdx] || 0;
+                var temp = Math.round(ptData.minutely_15.temperature_2m[bestIdx]);
+                var vis = weatherCodeToVisual(code, precip, snow);
+
+                var divIcon = L.divIcon({
+                  className: '',
+                  html: '<div class="wx-badge"><span class="wx-emoji">' + vis.emoji + '</span><span class="wx-sub">' + vis.label + ' ' + temp + '°</span></div>',
+                  iconSize: [54, 38],
+                  iconAnchor: [27, 19]
+                });
+                var marker = L.marker([parseFloat(gridPoints[idx].lat), parseFloat(gridPoints[idx].lon)], {
+                  icon: divIcon,
+                  zIndexOffset: 500
+                }).addTo(map);
+                weatherMarkers.push(marker);
+              });
+            }
+
+            function updateRadarOverlay(targetEpochSec) {
+              if (!radarFrames.length) return;
+              var bestIdx = 0;
+              var bestDiff = Infinity;
+              for (var i = 0; i < radarFrames.length; i++) {
+                var diff = Math.abs(radarFrames[i].time - targetEpochSec);
+                if (diff < bestDiff) { bestDiff = diff; bestIdx = diff; bestIdx = i; }
+              }
+              for (var j = 0; j < radarFrames.length; j++) {
+                radarFrames[j].layer.setOpacity(j === bestIdx ? 0.72 : 0);
+              }
+            }
+
+            window.setTimelineOffset = function(offsetMinutes) {
+              currentOffsetMin = offsetMinutes;
+              var targetEpoch = Math.floor(Date.now() / 1000) + (offsetMinutes * 60);
+              updateRadarOverlay(targetEpoch);
+              renderGridIcons(targetEpoch);
+              if (window.AndroidRadar) {
+                var modeLabel = offsetMinutes <= 0 ? 'Radar na żywo' : 'Prognoza ikon +' + offsetMinutes + 'm';
+                window.AndroidRadar.onTimeChanged(modeLabel);
+              }
             };
+
+            // 1. Pobierz klatki radaru RainViewer (historia + dostępny nowcast)
             fetch('https://api.rainviewer.com/public/weather-maps.json')
               .then(function(r) { return r.json(); })
               .then(function(data) {
                 var host = data.host || 'https://tilecache.rainviewer.com';
-                var past = (data.radar && data.radar.past) ? data.radar.past.slice(-6) : [];
+                var past = (data.radar && data.radar.past) ? data.radar.past.slice(-7) : [];
                 var nowcast = (data.radar && data.radar.nowcast) ? data.radar.nowcast : [];
-                var allFrames = past.concat(nowcast);
-                var nowIdx = past.length > 0 ? past.length - 1 : 0;
-                allFrames.forEach(function(frame, i) {
+                var all = past.concat(nowcast);
+                all.forEach(function(frame) {
                   var layer = L.tileLayer(host + frame.path + '/256/{z}/{x}/{y}/2/1_1.png', {
                     tileSize: 256,
                     maxNativeZoom: 7,
                     maxZoom: 10,
-                    opacity: (i === nowIdx) ? 0.82 : 0,
-                    zIndex: 10 + i,
+                    opacity: 0,
+                    zIndex: 10,
                     className: 'radar-tile-layer'
                   });
                   layer.addTo(map);
-                  radarLayers.push(layer);
+                  radarFrames.push({ time: frame.time, layer: layer });
                 });
-                activeIndex = nowIdx;
-                var csv = allFrames.map(function(f) { return f.time; }).join(',');
-                if (window.AndroidRadar) { window.AndroidRadar.onRadarReady(csv, nowIdx); }
-              });
+                window.setTimelineOffset(currentOffsetMin);
+              })
+              .catch(function(e) { console.error(e); });
+
+            // 2. Pobierz prognozę 15-minutową dla 9 punktów wokół lokalizacji (ikony deszczu, śniegu, burz)
+            var lats = gridPoints.map(function(p) { return p.lat; }).join(',');
+            var lons = gridPoints.map(function(p) { return p.lon; }).join(',');
+            var meteoUrl = 'https://api.open-meteo.com/v1/forecast?latitude=' + lats + '&longitude=' + lons +
+              '&minutely_15=temperature_2m,precipitation,snowfall,weather_code&timeformat=unixtime&past_minutely_15=4&forecast_minutely_15=14';
+
+            fetch(meteoUrl)
+              .then(function(r) { return r.json(); })
+              .then(function(json) {
+                gridWeatherData = Array.isArray(json) ? json : [json];
+                window.setTimelineOffset(currentOffsetMin);
+              })
+              .catch(function(e) { console.error(e); });
           </script>
         </body>
         </html>
