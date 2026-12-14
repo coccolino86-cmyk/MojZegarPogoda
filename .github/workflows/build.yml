@@ -32,6 +32,27 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Create Deterministic Signing Key
+        working-directory: ${{ steps.proj.outputs.dir }}
+        run: |
+          python3 -c '
+          import hashlib
+          seed = b"MojZegarPogoda_Coccolino86_Permanent_Key_2026"
+          # Deterministyczny klucz EC P-256 ze stałego ziarna (zawsze identyczny!)
+          d = int.from_bytes(hashlib.sha256(seed).digest(), "big")
+          n = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+          d = (d % (n - 1)) + 1
+          # Zapis klucza prywatnego SEC1 EC w formacie DER -> PEM
+          priv_bytes = d.to_bytes(32, "big")
+          der = bytes.fromhex("30770201010420") + priv_bytes + bytes.fromhex("a00a06082a8648ce3d030107")
+          import base64
+          pem = "-----BEGIN EC PRIVATE KEY-----\n" + base64.encodebytes(der).decode() + "-----END EC PRIVATE KEY-----\n"
+          open("key.pem", "w").write(pem)
+          '
+          openssl req -new -x509 -key key.pem -out cert.pem -days 10000 -subj "/CN=MojZegar/O=Android/C=PL" -set_serial 123456789
+          openssl pkcs12 -export -in cert.pem -inkey key.pem -out persistent_debug.jks -name mojzegar_key -passout pass:mojzegar_password
+          rm -f key.pem cert.pem
+
       - name: Accept Android SDK Licenses
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
 
