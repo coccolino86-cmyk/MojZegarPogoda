@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Przezroczysty Zegar &amp; Pogoda</string>
+    <string name="widget_name">Zegar i Pogoda (Responsywny)</string>
+    <string name="widget_description">Przezroczysty zegar, lokalna pogoda GPS, jakość powietrza (AQI), nadchodzące wydarzenia z kalendarza i alarm.</string>
+</resources>
