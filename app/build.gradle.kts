@@ -22,32 +22,26 @@ android {
     }
 
     signingConfigs {
-        create("persistentDebug") {
-            val ksFile = file("${rootProject.projectDir}/persistent_debug.jks")
-            if (ksFile.exists()) {
-                storeFile = ksFile
-                storePassword = "mojzegar_password"
-                keyAlias = "mojzegar_key"
-                keyPassword = "mojzegar_password"
-            }
-        }
+    create("persistentDebug") {
+        storeFile = rootProject.file("persistent_debug.jks")
+        storePassword = "mojzegar_password"
+        keyAlias = "mojzegar_key"
+        keyPassword = "mojzegar_password"
     }
+}
 
-    buildTypes {
-        debug {
-            val ksFile = file("${rootProject.projectDir}/persistent_debug.jks")
-            if (ksFile.exists()) {
-                signingConfig = signingConfigs.getByName("persistentDebug")
-            }
-        }
-        release {
-            isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-        }
+buildTypes {
+    debug {
+        signingConfig = signingConfigs.getByName("persistentDebug")
     }
+    release {
+        isMinifyEnabled = false
+        proguardFiles(
+            getDefaultProguardFile("proguard-android-optimize.txt"),
+            "proguard-rules.pro"
+        )
+    }
+}
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
