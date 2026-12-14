@@ -171,7 +171,7 @@ fun MainWeatherApp() {
                             text = if (selectedTab == 0) {
                                 LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl", "PL")))
                             } else {
-                                "Radar na żywo (-1h) + prognoza ikon (0 – +3h)"
+                                "Chmury opadowe + ikony zjawisk (-1h do +3h)"
                             },
                             fontSize = 12.sp,
                             color = Color(0xFF94A3B8)
@@ -542,7 +542,6 @@ private fun RadarTabContent(
     longitude: Double,
     cityName: String
 ) {
-    // Zakres osi czasu w minutach: od -60 min (historia radaru) przez 0 (Teraz) do +180 min (+3h prognoza co 15 min)
     var selectedOffsetMinutes by remember { mutableStateOf(0) }
     var isPlaying by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -552,7 +551,6 @@ private fun RadarTabContent(
         DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
     }
 
-    // Natychmiastowe przeliczanie godziny oraz etykiety w Compose przy każdym ruchu suwaka lub kliknięciu przycisku
     val headerTimeLabel = remember(selectedOffsetMinutes) {
         val targetInstant = Instant.now().plusSeconds(selectedOffsetMinutes * 60L)
         val formattedTime = timeFormatter.format(targetInstant)
@@ -622,7 +620,7 @@ private fun RadarTabContent(
                         settings.domStorageEnabled = true
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        settings.userAgentString = "MojZegarPogodaAndroid/1.2 (https://github.com)"
+                        settings.userAgentString = "MojZegarPogodaAndroid/1.3 (https://github.com)"
                         webChromeClient = WebChromeClient()
                         webViewClient = WebViewClient()
                         addJavascriptInterface(
@@ -665,7 +663,7 @@ private fun RadarTabContent(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = jsStatusText ?: "🌧️ Deszcz  ❄️ Śnieg  ⚡ Burza",
+                        text = jsStatusText ?: "🌧️ Deszcz  🌨️ Śnieg  ⛈️ Burza  ☀️ Pogodnie",
                         color = Color(0xFFBAE6FD),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
@@ -689,7 +687,6 @@ private fun RadarTabContent(
                         )
                     }
 
-                    // Płynny suwak od -60 min do +180 min z krokiem co 5 minut
                     Slider(
                         value = selectedOffsetMinutes.toFloat(),
                         onValueChange = { raw ->
@@ -709,7 +706,6 @@ private fun RadarTabContent(
                     )
                 }
 
-                // Niezawodne przyciski szybkiego skoku (zawsze reagują i wracają do Teraz)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -775,29 +771,24 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
               70% { box-shadow: 0 0 0 14px rgba(56, 189, 248, 0); }
               100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
             }
-            .wx-badge {
-              display: flex;
-              flex-direction: column;
-              align-items: center;
-              justify-content: center;
-              background: rgba(15, 23, 42, 0.82);
-              border: 1px solid rgba(56, 189, 248, 0.45);
-              border-radius: 12px;
-              padding: 2px 6px;
-              box-shadow: 0 2px 8px rgba(0,0,0,0.45);
-              animation: floatIcon 2.6s ease-in-out infinite;
+            /* Czysta ikona zjawiska bezpośrednio na chmurze — bez prostokątnych ramek i napisów */
+            .cloud-icon {
+              font-size: 26px;
+              line-height: 28px;
+              text-align: center;
+              filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 6px rgba(15, 23, 42, 0.65));
+              animation: gentleFloat 2.8s ease-in-out infinite;
               pointer-events: none;
+              user-select: none;
             }
-            .wx-emoji { font-size: 18px; line-height: 20px; }
-            .wx-sub { font-size: 9px; font-weight: bold; color: #e2e8f0; font-family: sans-serif; white-space: nowrap; }
-            @keyframes floatIcon {
-              0%, 100% { transform: translateY(0px); }
-              50% { transform: translateY(-3px); }
+            @keyframes gentleFloat {
+              0%, 100% { transform: translateY(0px) scale(1); }
+              50% { transform: translateY(-3px) scale(1.06); }
             }
             .legend-box {
               position: absolute; top: 10px; right: 10px; z-index: 1000;
-              background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(148, 163, 184, 0.35);
-              border-radius: 10px; padding: 6px 9px; color: #f8fafc; font-family: sans-serif;
+              background: rgba(15, 23, 42, 0.84); border: 1px solid rgba(148, 163, 184, 0.3);
+              border-radius: 10px; padding: 5px 8px; color: #f8fafc; font-family: sans-serif;
               font-size: 11px; line-height: 1.45; pointer-events: none;
             }
           </style>
@@ -805,10 +796,10 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
         <body>
           <div id="map"></div>
           <div class="legend-box">
-            <div>🌧️ Deszcz / mżawka</div>
-            <div>❄️ Śnieg / opad mieszany</div>
-            <div>⚡ Burza / silny opad</div>
-            <div>☁️ Pochmurno / pogodnie</div>
+            <div>🌧️ Deszcz</div>
+            <div>🌨️ Śnieg</div>
+            <div>⛈️ Burza</div>
+            <div>⛅ / ☀️ Słońce</div>
           </div>
           <script>
             var map = L.map('map', { zoomControl: true, minZoom: 5, maxZoom: 10 }).setView([$lat, $lon], 7);
@@ -822,34 +813,36 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
             });
             L.marker([$lat, $lon], { icon: userIcon, zIndexOffset: 900 }).addTo(map).bindPopup('$safeCity');
 
-            var radarFrames = []; // { time: epochSec, layer: TileLayer }
+            var radarFrames = [];
             var currentOffsetMin = 0;
 
-            // Siatka 9 punktów wokół lokalizacji użytkownika dla ikon zjawisk pogodowych
+            // 13 punktów rozłożonych na chmurach wokół lokalizacji
             var gridOffsets = [
               [0.0, 0.0],
-              [0.45, 0.0], [-0.45, 0.0],
-              [0.0, 0.70], [0.0, -0.70],
-              [0.35, 0.55], [0.35, -0.55],
-              [-0.35, 0.55], [-0.35, -0.55]
+              [0.35, 0.0], [-0.35, 0.0],
+              [0.0, 0.55], [0.0, -0.55],
+              [0.28, 0.42], [0.28, -0.42],
+              [-0.28, 0.42], [-0.28, -0.42],
+              [0.65, 0.25], [0.65, -0.25],
+              [-0.65, 0.25], [-0.65, -0.25]
             ];
             var gridPoints = gridOffsets.map(function(o) {
               return { lat: ($lat + o[0]).toFixed(3), lon: ($lon + o[1]).toFixed(3) };
             });
-            var gridWeatherData = []; // tablica odpowiedzi z Open-Meteo dla 9 punktów
+            var gridWeatherData = [];
             var weatherMarkers = [];
 
-            function weatherCodeToVisual(code, precipMm, snowCm) {
-              if (code >= 95) return { emoji: '⚡', label: 'Burza' };
+            function weatherCodeToCloudEmoji(code, precipMm, snowCm) {
+              if (code >= 95) return '⛈️';
               if ((snowCm && snowCm > 0.02) || (code >= 71 && code <= 77) || code === 85 || code === 86) {
-                return { emoji: '❄️', label: 'Śnieg' };
+                return '🌨️';
               }
               if ((precipMm && precipMm > 0.05) || (code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
-                return { emoji: '🌧️', label: precipMm > 0 ? precipMm.toFixed(1) + 'mm' : 'Deszcz' };
+                return '🌧️';
               }
-              if (code === 3 || code === 45 || code === 48) return { emoji: '☁️', label: 'Chmury' };
-              if (code === 1 || code === 2) return { emoji: '⛅', label: 'Przejaśn.' };
-              return { emoji: '☀️', label: 'Pogodnie' };
+              if (code === 1 || code === 2) return '⛅';
+              if (code === 0) return '☀️';
+              return ''; // przy zwykłym zachmurzeniu bez opadów zostawiamy samą chmurę z radaru
             }
 
             function renderGridIcons(targetEpochSec) {
@@ -869,14 +862,15 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
                 var code = ptData.minutely_15.weather_code[bestIdx];
                 var precip = ptData.minutely_15.precipitation[bestIdx] || 0;
                 var snow = ptData.minutely_15.snowfall[bestIdx] || 0;
-                var temp = Math.round(ptData.minutely_15.temperature_2m[bestIdx]);
-                var vis = weatherCodeToVisual(code, precip, snow);
+                var emoji = weatherCodeToCloudEmoji(code, precip, snow);
+
+                if (!emoji) return;
 
                 var divIcon = L.divIcon({
                   className: '',
-                  html: '<div class="wx-badge"><span class="wx-emoji">' + vis.emoji + '</span><span class="wx-sub">' + vis.label + ' ' + temp + '°</span></div>',
-                  iconSize: [54, 38],
-                  iconAnchor: [27, 19]
+                  html: '<div class="cloud-icon">' + emoji + '</div>',
+                  iconSize: [32, 32],
+                  iconAnchor: [16, 16]
                 });
                 var marker = L.marker([parseFloat(gridPoints[idx].lat), parseFloat(gridPoints[idx].lon)], {
                   icon: divIcon,
@@ -892,10 +886,10 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
               var bestDiff = Infinity;
               for (var i = 0; i < radarFrames.length; i++) {
                 var diff = Math.abs(radarFrames[i].time - targetEpochSec);
-                if (diff < bestDiff) { bestDiff = diff; bestIdx = diff; bestIdx = i; }
+                if (diff < bestDiff) { bestDiff = diff; bestIdx = i; }
               }
               for (var j = 0; j < radarFrames.length; j++) {
-                radarFrames[j].layer.setOpacity(j === bestIdx ? 0.72 : 0);
+                radarFrames[j].layer.setOpacity(j === bestIdx ? 0.78 : 0);
               }
             }
 
@@ -905,12 +899,11 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
               updateRadarOverlay(targetEpoch);
               renderGridIcons(targetEpoch);
               if (window.AndroidRadar) {
-                var modeLabel = offsetMinutes <= 0 ? 'Radar na żywo' : 'Prognoza ikon +' + offsetMinutes + 'm';
+                var modeLabel = offsetMinutes <= 0 ? 'Chmury na żywo' : 'Prognoza +' + offsetMinutes + 'm';
                 window.AndroidRadar.onTimeChanged(modeLabel);
               }
             };
 
-            // 1. Pobierz klatki radaru RainViewer (historia + dostępny nowcast)
             fetch('https://api.rainviewer.com/public/weather-maps.json')
               .then(function(r) { return r.json(); })
               .then(function(data) {
@@ -934,11 +927,10 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
               })
               .catch(function(e) { console.error(e); });
 
-            // 2. Pobierz prognozę 15-minutową dla 9 punktów wokół lokalizacji (ikony deszczu, śniegu, burz)
             var lats = gridPoints.map(function(p) { return p.lat; }).join(',');
             var lons = gridPoints.map(function(p) { return p.lon; }).join(',');
             var meteoUrl = 'https://api.open-meteo.com/v1/forecast?latitude=' + lats + '&longitude=' + lons +
-              '&minutely_15=temperature_2m,precipitation,snowfall,weather_code&timeformat=unixtime&past_minutely_15=4&forecast_minutely_15=14';
+              '&minutely_15=precipitation,snowfall,weather_code&timeformat=unixtime&past_minutely_15=4&forecast_minutely_15=14';
 
             fetch(meteoUrl)
               .then(function(r) { return r.json(); })
