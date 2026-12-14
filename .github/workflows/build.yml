@@ -13,88 +13,67 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Find project directory
-        id: proj
-        run: |
-          FOUND=$(find . -maxdepth 4 -name "settings.gradle.kts" | head -n 1)
-          if [ -z "$FOUND" ]; then
-            echo "Nie znaleziono pliku settings.gradle.kts w repozytorium!"
-            find . -maxdepth 3
-            exit 1
-          fi
-          DIR=$(dirname "$FOUND")
-          echo "Znaleziono projekt w folderze: $DIR"
-          echo "dir=$DIR" >> $GITHUB_OUTPUT
-
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Create Deterministic Signing Key
-        working-directory: ${{ steps.proj.outputs.dir }}
-        run: |
-          python3 - << 'EOF'
-          import hashlib, datetime
-          from cryptography import x509
-          from cryptography.x509.oid import NameOID
-          from cryptography.hazmat.primitives import hashes, serialization
-          from cryptography.hazmat.primitives.serialization import pkcs12
-          from cryptography.hazmat.primitives.asymmetric import ec
-
-          # Deterministyczny klucz prywatny EC P-256 ze stałego ziarna
-          seed = b"MojZegarPogoda_Coccolino86_Permanent_Key_2026"
-          d = int.from_bytes(hashlib.sha256(seed).digest(), "big")
-          n = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
-          private_value = (d % (n - 1)) + 1
-          private_key = ec.derive_private_key(private_value, ec.SECP256R1())
-
-          # Stały certyfikat X.509 z identyczną datą i numerem seryjnym
-          subject = issuer = x509.Name([
-              x509.NameAttribute(NameOID.COUNTRY_NAME, "PL"),
-              x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Android"),
-              x509.NameAttribute(NameOID.COMMON_NAME, "MojZegar"),
-          ])
-          cert = (
-              x509.CertificateBuilder()
-              .subject_name(subject)
-              .issuer_name(issuer)
-              .public_key(private_key.public_key())
-              .serial_number(123456789)
-              .not_valid_before(datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc))
-              .not_valid_after(datetime.datetime(2050, 1, 1, tzinfo=datetime.timezone.utc))
-              .sign(private_key, hashes.SHA256())
-          )
-
-          # Zapis bezpośrednio do pliku PKCS12 (.jks)
-          p12 = pkcs12.serialize_key_and_certificates(
-              name=b"mojzegar_key",
-              key=private_key,
-              cert=cert,
-              cas=None,
-              encryption_algorithm=serialization.BestAvailableEncryption(b"mojzegar_password"),
-          )
-          with open("persistent_debug.jks", "wb") as f:
-              f.write(p12)
-          print("Wygenerowano stały klucz persistent_debug.jks!")
-          EOF
-
-      - name: Accept Android SDK Licenses
-        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
-
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: '8.7'
+
+      - name: Create Deterministic Signing Key
+        run: |
+          python3 - << 'EOF'
+          import hashlib, subprocess, os
+
+          # Deterministyczne generowanie zawsze tej samej pary kluczy RSA-2048 i certyfikatu X.509
+          seed = b"MojZegarPogoda_Deterministic_Key_Seed_2026_v1"
+          rand_bytes = b""
+          counter = 0
+          while len(rand_bytes) < 65536:
+              rand_bytes += hashlib.sha512(seed + counter.to_bytes(4, "big")).digest()
+              counter += 1
+
+          with open("det_rand.bin", "wb") as f:
+              f.write(rand_bytes)
+
+          # Generowanie stałego klucza prywatnego RSA
+          subprocess.run([
+              "openssl", "genrsa", "-rand", "det_rand.bin", "-out", "private.pem", "2048"
+          ], check=True)
+
+          # Generowanie samopodpisanego certyfikatu ze stałą datą ważności i stałym numerem seryjnym
+          subprocess.run([
+              "openssl", "req", "-new", "-x509",
+              "-key", "private.pem",
+              "-out", "cert.pem",
+              "-days", "10000",
+              "-set_serial", "0x1234567890ABCDEF",
+              "-subj", "/CN=MojZegarPogoda/O=Personal/C=PL"
+          ], check=True)
+
+          # Eksport do pliku PKCS#12 (.jks)
+          subprocess.run([
+              "openssl", "pkcs12", "-export",
+              "-in", "cert.pem",
+              "-inkey", "private.pem",
+              "-out", "persistent_debug.jks",
+              "-name", "mojzegar_key",
+              "-passout", "pass:mojzegar_password"
+          ], check=True)
+
+          os.remove("det_rand.bin")
+          os.remove("private.pem")
+          os.remove("cert.pem")
+          EOF
+          keytool -list -v -keystore persistent_debug.jks -storepass mojzegar_password | grep "SHA256:"
 
       - name: Build Debug APK
-        working-directory: ${{ steps.proj.outputs.dir }}
         run: gradle assembleDebug --no-daemon --stacktrace
 
-      - name: Upload APK Artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
-          path: ${{ steps.proj.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 30
+          path: app/build/outputs/apk/debug/app-debug.apk
