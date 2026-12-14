@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.AlarmClock
 import android.provider.CalendarContract
+import android.util.TypedValue
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -35,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import pl.mojzegarpogoda.app.MainActivity
 import pl.mojzegarpogoda.app.R
+import pl.mojzegarpogoda.app.WidgetFontPrefs
 import pl.mojzegarpogoda.app.data.CalendarEventInfo
 import pl.mojzegarpogoda.app.data.DeviceInfoRepository
 import pl.mojzegarpogoda.app.data.SettingsRepository
@@ -66,6 +68,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
 
         val weather = settingsRepo.getCachedWeather()
         val settings = settingsRepo.getSettings()
+        val fontScale = WidgetFontPrefs.getFontScale(context)
         val nextAlarm = deviceRepo.getNextAlarmTime()
         val events = deviceRepo.getUpcomingEvents(limit = 3)
 
@@ -76,6 +79,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                 size = size,
                 weather = weather,
                 settings = settings,
+                fontScale = fontScale,
                 nextAlarm = nextAlarm,
                 events = events
             )
@@ -88,10 +92,12 @@ class TransparentWeatherWidget : GlanceAppWidget() {
         size: DpSize,
         weather: WeatherState,
         settings: WidgetSettings,
+        fontScale: Float,
         nextAlarm: String?,
         events: List<CalendarEventInfo>
     ) {
-        // Wzmocniony kontrast dla czytelności na jasnych tapetach
+        fun Float.scaled() = (this * fontScale).sp
+
         val baseAlpha = settings.backgroundAlpha.coerceAtLeast(0.38f)
         val effectiveAlpha = if (settings.autoNightContrast && !weather.isDay) {
             (baseAlpha + 0.16f).coerceAtMost(0.88f)
@@ -115,7 +121,6 @@ class TransparentWeatherWidget : GlanceAppWidget() {
         val secondaryText = if (settings.useDarkText) Color(0xFF1E293B) else Color(0xFFF1F5F9)
         val accentText = if (settings.useDarkText) Color(0xFF0369A1) else Color(0xFF38BDF8)
 
-        // Hotspots Actions
         val openWeatherAppAction = actionStartActivity<MainActivity>()
         val openAlarmAction = actionRunCallback<OpenClockAppAction>()
         val calendarUri = CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()
@@ -140,6 +145,11 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                 if (settings.useDarkText) android.graphics.Color.parseColor("#0F172A")
                 else android.graphics.Color.WHITE
             )
+            setTextViewTextSize(
+                R.id.widget_clock,
+                TypedValue.COMPLEX_UNIT_SP,
+                52f * fontScale
+            )
         }
 
         Box(
@@ -160,7 +170,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                         AndroidRemoteViews(remoteViews = clockRemoteViews)
                         Text(
                             text = dateText,
-                            style = TextStyle(color = ColorProvider(secondaryText), fontSize = 13.sp),
+                            style = TextStyle(color = ColorProvider(secondaryText), fontSize = 13f.scaled()),
                             maxLines = 1
                         )
                     }
@@ -178,7 +188,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                             text = "${weather.temperature}°",
                             style = TextStyle(
                                 color = ColorProvider(primaryText),
-                                fontSize = 32.sp,
+                                fontSize = 32f.scaled(),
                                 fontWeight = FontWeight.Bold
                             )
                         )
@@ -207,7 +217,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                                     text = weather.cityName,
                                     style = TextStyle(
                                         color = ColorProvider(primaryText),
-                                        fontSize = 15.sp,
+                                        fontSize = 15f.scaled(),
                                         fontWeight = FontWeight.Bold
                                     ),
                                     maxLines = 1
@@ -217,7 +227,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                                         text = weather.smartHint,
                                         style = TextStyle(
                                             color = ColorProvider(accentText),
-                                            fontSize = 12.sp,
+                                            fontSize = 12f.scaled(),
                                             fontWeight = FontWeight.Medium
                                         ),
                                         maxLines = 1
@@ -232,7 +242,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                         ) {
                             Text(
                                 text = weather.lastUpdated,
-                                style = TextStyle(color = ColorProvider(secondaryText), fontSize = 12.sp)
+                                style = TextStyle(color = ColorProvider(secondaryText), fontSize = 12f.scaled())
                             )
                             Spacer(GlanceModifier.width(4.dp))
                             Image(
@@ -259,7 +269,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                                     text = dateText,
                                     style = TextStyle(
                                         color = ColorProvider(primaryText),
-                                        fontSize = 14.sp,
+                                        fontSize = 14f.scaled(),
                                         fontWeight = FontWeight.Bold
                                     ),
                                     maxLines = 1
@@ -269,7 +279,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                                         text = nameDayText,
                                         style = TextStyle(
                                             color = ColorProvider(secondaryText),
-                                            fontSize = 12.sp
+                                            fontSize = 12f.scaled()
                                         ),
                                         maxLines = 1
                                     )
@@ -280,7 +290,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                                     text = "☀ ${weather.sunrise}  •  ☾ ${weather.sunset}",
                                     style = TextStyle(
                                         color = ColorProvider(secondaryText),
-                                        fontSize = 12.sp
+                                        fontSize = 12f.scaled()
                                     ),
                                     modifier = GlanceModifier.padding(top = 2.dp)
                                 )
@@ -304,7 +314,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                                     text = "${weather.temperature}°",
                                     style = TextStyle(
                                         color = ColorProvider(primaryText),
-                                        fontSize = if (isTall3Row) 44.sp else 36.sp,
+                                        fontSize = (if (isTall3Row) 44f else 36f).scaled(),
                                         fontWeight = FontWeight.Bold
                                     )
                                 )
@@ -313,7 +323,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                                 text = "${weather.tempMax}°/${weather.tempMin}° • Odcz. ${weather.apparentTemperature}°",
                                 style = TextStyle(
                                     color = ColorProvider(secondaryText),
-                                    fontSize = 12.sp,
+                                    fontSize = 12f.scaled(),
                                     fontWeight = FontWeight.Medium
                                 ),
                                 maxLines = 1
@@ -321,7 +331,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                         }
                     }
 
-                    // PASEK 3: Kafelki parametrów (Ciśnienie, Wilgotność, Wiatr, AQI Smog)
+                    // PASEK 3: Kafelki parametrów
                     if (isTall3Row) {
                         Spacer(GlanceModifier.height(6.dp))
                         Row(
@@ -332,6 +342,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                                 text = "${weather.pressureHpa} hPa ${weather.pressureTrend}",
                                 pillColor = pillColor,
                                 textColor = primaryText,
+                                fontScale = fontScale,
                                 modifier = GlanceModifier.defaultWeight()
                             )
                             Spacer(GlanceModifier.width(5.dp))
@@ -339,6 +350,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                                 text = "💧 ${weather.humidityPercent}%",
                                 pillColor = pillColor,
                                 textColor = primaryText,
+                                fontScale = fontScale,
                                 modifier = GlanceModifier.defaultWeight()
                             )
                             Spacer(GlanceModifier.width(5.dp))
@@ -346,6 +358,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                                 text = "💨 ${weather.windSpeedKmh} km/h",
                                 pillColor = pillColor,
                                 textColor = primaryText,
+                                fontScale = fontScale,
                                 modifier = GlanceModifier.defaultWeight()
                             )
                             if (settings.showAirQuality && isWide5Col) {
@@ -354,6 +367,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                                     text = "AQI ${weather.aqiValue}",
                                     pillColor = pillColor,
                                     textColor = accentText,
+                                    fontScale = fontScale,
                                     modifier = GlanceModifier.defaultWeight()
                                 )
                             }
@@ -379,7 +393,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                                         text = day.dayName,
                                         style = TextStyle(
                                             color = ColorProvider(primaryText),
-                                            fontSize = 13.sp,
+                                            fontSize = 13f.scaled(),
                                             fontWeight = FontWeight.Bold
                                         )
                                     )
@@ -392,7 +406,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                                         text = "${day.tempMax}°/${day.tempMin}°",
                                         style = TextStyle(
                                             color = ColorProvider(secondaryText),
-                                            fontSize = 12.sp,
+                                            fontSize = 12f.scaled(),
                                             fontWeight = FontWeight.Medium
                                         ),
                                         maxLines = 1
@@ -427,7 +441,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                                 text = nextAlarm ?: "Ustaw alarm",
                                 style = TextStyle(
                                     color = ColorProvider(primaryText),
-                                    fontSize = 13.sp,
+                                    fontSize = 13f.scaled(),
                                     fontWeight = FontWeight.Bold
                                 )
                             )
@@ -456,7 +470,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                                     color = ColorProvider(
                                         if (firstEvent?.isUrgent == true) Color(0xFFFBBF24) else primaryText
                                     ),
-                                    fontSize = 13.sp,
+                                    fontSize = 13f.scaled(),
                                     fontWeight = FontWeight.Bold
                                 ),
                                 maxLines = 1
@@ -473,6 +487,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
         text: String,
         pillColor: Color,
         textColor: Color,
+        fontScale: Float,
         modifier: GlanceModifier = GlanceModifier
     ) {
         Box(
@@ -486,7 +501,7 @@ class TransparentWeatherWidget : GlanceAppWidget() {
                 text = text,
                 style = TextStyle(
                     color = ColorProvider(textColor),
-                    fontSize = 12.sp,
+                    fontSize = (12f * fontScale).sp,
                     fontWeight = FontWeight.Bold
                 ),
                 maxLines = 1
