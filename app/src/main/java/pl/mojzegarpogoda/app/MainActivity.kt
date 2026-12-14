@@ -305,7 +305,6 @@ private fun ForecastTabContent(
             }
         }
 
-        // Karta główna pogody
         item {
             Box(
                 modifier = Modifier
@@ -366,7 +365,6 @@ private fun ForecastTabContent(
             }
         }
 
-        // Kafelki parametrów
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -379,7 +377,6 @@ private fun ForecastTabContent(
             }
         }
 
-        // Imieniny, Słońce i Budzik
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
@@ -410,7 +407,6 @@ private fun ForecastTabContent(
             }
         }
 
-        // Prognoza godzinowa
         if (weather.hourly.isNotEmpty()) {
             item {
                 Text(
@@ -449,7 +445,6 @@ private fun ForecastTabContent(
             }
         }
 
-        // Prognoza 7-dniowa
         if (weather.daily.isNotEmpty()) {
             item {
                 Text(
@@ -495,7 +490,6 @@ private fun ForecastTabContent(
             }
         }
 
-        // Wydarzenia z kalendarza
         item {
             Text(
                 "Nadchodzące wydarzenia z kalendarza",
@@ -538,8 +532,7 @@ private class RadarJsBridge(
 ) {
     @JavascriptInterface
     fun onRadarReady(timestampsCsv: String, nowIndex: Int) {
-        val list = timestampsCsv.split(",")
-            .mapNotNull { it.trim().toLongOrNull() }
+        val list = timestampsCsv.split(",").mapNotNull { it.trim().toLongOrNull() }
         onFramesLoaded(list, nowIndex)
     }
 }
@@ -778,21 +771,11 @@ private fun buildLeafletRainViewerHtml(lat: Double, lon: Double, cityName: Strin
           <style>
             html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #1e293b; }
             .leaflet-control-attribution { display: none !important; }
-            /* Wyraźna mapa świata z konturami państw, granicami i miastami dopasowana do ciemnego motywu */
-            .base-map-tiles {
-              filter: invert(90%) hue-rotate(180deg) brightness(95%) contrast(115%);
-            }
-            .radar-tile-layer {
-              transition: opacity 0.25s ease-in-out;
-            }
+            .base-map-tiles { filter: invert(90%) hue-rotate(180deg) brightness(95%) contrast(115%); }
+            .radar-tile-layer { transition: opacity 0.25s ease-in-out; }
             .pulse-marker {
-              width: 14px;
-              height: 14px;
-              background: #38bdf8;
-              border: 2px solid #ffffff;
-              border-radius: 50%;
-              box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.85);
-              animation: pulseRing 2s infinite;
+              width: 14px; height: 14px; background: #38bdf8; border: 2px solid #ffffff; border-radius: 50%;
+              box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.85); animation: pulseRing 2s infinite;
             }
             @keyframes pulseRing {
               0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.85); }
@@ -800,19 +783,10 @@ private fun buildLeafletRainViewerHtml(lat: Double, lon: Double, cityName: Strin
               100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
             }
             .legend-box {
-              position: absolute;
-              top: 10px;
-              right: 10px;
-              z-index: 1000;
-              background: rgba(15, 23, 42, 0.85);
-              border: 1px solid rgba(148, 163, 184, 0.35);
-              border-radius: 10px;
-              padding: 6px 9px;
-              color: #f8fafc;
-              font-family: sans-serif;
-              font-size: 11px;
-              line-height: 1.45;
-              pointer-events: none;
+              position: absolute; top: 10px; right: 10px; z-index: 1000;
+              background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.35);
+              border-radius: 10px; padding: 6px 9px; color: #f8fafc; font-family: sans-serif;
+              font-size: 11px; line-height: 1.45; pointer-events: none;
             }
             .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
           </style>
@@ -827,38 +801,19 @@ private fun buildLeafletRainViewerHtml(lat: Double, lon: Double, cityName: Strin
           </div>
           <script>
             var map = L.map('map', { zoomControl: true }).setView([$lat,$lon], 7);
-
-            // Podkład OpenStreetMap z wyraźnymi granicami państw, rzekami i nazwami miast
-            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-              maxZoom: 14,
-              className: 'base-map-tiles'
-            }).addTo(map);
-
-            // Animowany znacznik Twojej lokalizacji
-            var userIcon = L.divIcon({
-              className: '',
-              html: '<div class="pulse-marker"></div>',
-              iconSize: [14, 14],
-              iconAnchor: [7, 7]
-            });
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 14, className: 'base-map-tiles' }).addTo(map);
+            var userIcon = L.divIcon({ className: '', html: '<div class="pulse-marker"></div>', iconSize: [14, 14], iconAnchor: [7, 7] });
             L.marker([$lat, $lon], { icon: userIcon }).addTo(map).bindPopup('$safeCity');
-
             var radarLayers = [];
             var activeIndex = 0;
-
             window.setRadarFrame = function(idx) {
               if (!radarLayers.length) return;
               if (idx < 0) idx = 0;
               if (idx >= radarLayers.length) idx = radarLayers.length - 1;
-              if (activeIndex !== idx && radarLayers[activeIndex]) {
-                radarLayers[activeIndex].setOpacity(0);
-              }
+              if (activeIndex !== idx && radarLayers[activeIndex]) { radarLayers[activeIndex].setOpacity(0); }
               activeIndex = idx;
-              if (radarLayers[activeIndex]) {
-                radarLayers[activeIndex].setOpacity(0.82);
-              }
+              if (radarLayers[activeIndex]) { radarLayers[activeIndex].setOpacity(0.82); }
             };
-
             fetch('https://api.rainviewer.com/public/weather-maps.json')
               .then(function(r) { return r.json(); })
               .then(function(data) {
@@ -867,26 +822,17 @@ private fun buildLeafletRainViewerHtml(lat: Double, lon: Double, cityName: Strin
                 var nowcast = (data.radar && data.radar.nowcast) ? data.radar.nowcast : [];
                 var allFrames = past.concat(nowcast);
                 var nowIdx = past.length > 0 ? past.length - 1 : 0;
-
-                // Schemat /2/1_1.png: Universal Blue z rozróżnieniem śniegu (1) oraz wygładzaniem chmur (1)
                 allFrames.forEach(function(frame, i) {
                   var layer = L.tileLayer(host + frame.path + '/256/{z}/{x}/{y}/2/1_1.png', {
-                    tileSize: 256,
-                    opacity: (i === nowIdx) ? 0.82 : 0,
-                    zIndex: 10 + i,
-                    className: 'radar-tile-layer'
+                    tileSize: 256, opacity: (i === nowIdx) ? 0.82 : 0, zIndex: 10 + i, className: 'radar-tile-layer'
                   });
                   layer.addTo(map);
                   radarLayers.push(layer);
                 });
-
                 activeIndex = nowIdx;
                 var csv = allFrames.map(function(f) { return f.time; }).join(',');
-                if (window.AndroidRadar) {
-                  window.AndroidRadar.onRadarReady(csv, nowIdx);
-                }
-              })
-              .catch(function(err) { console.error(err); });
+                if (window.AndroidRadar) { window.AndroidRadar.onRadarReady(csv, nowIdx); }
+              });
           </script>
         </body>
         </html>
@@ -896,30 +842,18 @@ private fun buildLeafletRainViewerHtml(lat: Double, lon: Double, cityName: Strin
 @SuppressLint("MissingPermission")
 private fun getLastKnownCoordinates(context: Context): Pair<Double, Double> {
     val defaultCoords = 51.9356 to 15.5062
-    val hasPermission = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.ACCESS_COARSE_LOCATION
-    ) == PackageManager.PERMISSION_GRANTED
+    val hasPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     if (!hasPermission) return defaultCoords
-
     return try {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val providers = lm.getProviders(true)
         var bestLocation: android.location.Location? = null
         for (provider in providers) {
             val l = lm.getLastKnownLocation(provider) ?: continue
-            if (bestLocation == null || l.accuracy < bestLocation.accuracy) {
-                bestLocation = l
-            }
+            if (bestLocation == null || l.accuracy < bestLocation.accuracy) { bestLocation = l }
         }
-        if (bestLocation != null) {
-            bestLocation.latitude to bestLocation.longitude
-        } else {
-            defaultCoords
-        }
-    } catch (_: Exception) {
-        defaultCoords
-    }
+        if (bestLocation != null) { bestLocation.latitude to bestLocation.longitude } else { defaultCoords }
+    } catch (_: Exception) { defaultCoords }
 }
 
 private fun openExternalWindyApp(context: Context, lat: Double, lon: Double) {
@@ -930,10 +864,7 @@ private fun openExternalWindyApp(context: Context, lat: Double, lon: Double) {
             windyAppIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(windyAppIntent)
         } else {
-            val webIntent = Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse("https://www.windy.com/$lat/$lon?$lat,$lon,8")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.windy.com/$lat/$lon?$lat,$lon,8")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(webIntent)
         }
     } catch (_: Exception) { }
@@ -947,3 +878,6 @@ fun InfoCard(label: String, value: String, modifier: Modifier = Modifier) {
         shape = RoundedCornerShape(16.dp)
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
+            Text(label, color = Color(0xFF94A3B8), fontSize = 11.sp)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(value, color = Color.White
