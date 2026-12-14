@@ -172,7 +172,7 @@ fun MainWeatherApp() {
                             text = if (selectedTab == 0) {
                                 LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl", "PL")))
                             } else {
-                                "Sterowanie prognozą radarową od Teraz do +4h"
+                                "Płynna regulacja co 5 min (0 – +4h)"
                             },
                             fontSize = 12.sp,
                             color = Color(0xFF94A3B8)
@@ -549,20 +549,38 @@ private fun RadarTabContent(
         "temp" to "Temp."
     )
     var selectedOverlay by remember { mutableStateOf("rain") }
-    var forecastHourOffset by remember { mutableStateOf(0) }
 
-    val targetLocalTime = remember(forecastHourOffset) {
-        LocalTime.now().plusHours(forecastHourOffset.toLong())
+    // sliderMinutesOffset zmienia się płynnie co 5 min podczas przeciągania palcem (0..240),
+    // natomiast appliedMinutesOffset aktualizuje URL mapy po puszczeniu suwaka lub kliknięciu przycisku.
+    var sliderMinutesOffset by remember { mutableStateOf(0) }
+    var appliedMinutesOffset by remember { mutableStateOf(0) }
+
+    val targetLocalTime = remember(sliderMinutesOffset) {
+        LocalTime.now().plusMinutes(sliderMinutesOffset.toLong())
             .format(DateTimeFormatter.ofPattern("HH:mm"))
     }
 
-    val calendarParam = remember(forecastHourOffset) {
-        if (forecastHourOffset == 0) {
+    val offsetLabel = remember(sliderMinutesOffset) {
+        if (sliderMinutesOffset == 0) {
+            "Teraz"
+        } else {
+            val h = sliderMinutesOffset / 60
+            val m = sliderMinutesOffset % 60
+            when {
+                h > 0 && m > 0 -> "+${h}h ${m}m"
+                h > 0 -> "+${h}h"
+                else -> "+${m}m"
+            }
+        }
+    }
+
+    val calendarParam = remember(appliedMinutesOffset) {
+        if (appliedMinutesOffset == 0) {
             "now"
         } else {
             ZonedDateTime.now(ZoneOffset.UTC)
-                .plusHours(forecastHourOffset.toLong())
-                .format(DateTimeFormatter.ofPattern("yyyyMMddHH"))
+                .plusMinutes(appliedMinutesOffset.toLong())
+                .format(DateTimeFormatter.ofPattern("yyyyMMddHHmm"))
         }
     }
 
@@ -674,11 +692,7 @@ private fun RadarTabContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (forecastHourOffset == 0) {
-                            "Czas prognozy: Teraz ($targetLocalTime)"
-                        } else {
-                            "Czas prognozy: +${forecastHourOffset}h ($targetLocalTime)"
-                        },
+                        text = "Czas prognozy: $offsetLabel ($targetLocalTime)",
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
@@ -690,16 +704,19 @@ private fun RadarTabContent(
                     )
                 }
 
+                // Płynny suwak od 0 do 240 minut (z krokiem co 5 minut, bez przeskakiwania co godzinę)
                 Slider(
-                    value = forecastHourOffset.toFloat(),
-                    onValueChange = { raw ->
-                        val snapped = raw.roundToInt().coerceIn(0, 4)
-                        if (snapped != forecastHourOffset) {
-                            forecastHourOffset = snapped
+                    value = sliderMinutesOffset.toFloat(),
+                    onValueChange = { rawMinutes ->
+                        val snapped5Min = ((rawMinutes / 5f).roundToInt() * 5).coerceIn(0, 240)
+                        if (snapped5Min != sliderMinutesOffset) {
+                            sliderMinutesOffset = snapped5Min
                         }
                     },
-                    valueRange = 0f..4f,
-                    steps = 3,
+                    onValueChangeFinished = {
+                        appliedMinutesOffset = sliderMinutesOffset
+                    },
+                    valueRange = 0f..240f,
                     colors = SliderDefaults.colors(
                         thumbColor = Color(0xFF38BDF8),
                         activeTrackColor = Color(0xFF0284C7),
@@ -708,15 +725,25 @@ private fun RadarTabContent(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                // Szybkie przyciski skoku dokładnie co 1 godzinę
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val stepsList = listOf(0 to "Teraz", 1 to "+1h", 2 to "+2h", 3 to "+3h", 4 to "+4h")
-                    stepsList.forEach { (step, label) ->
-                        val isSelected = forecastHourOffset == step
+                    val stepsList = listOf(
+                        0 to "Teraz",
+                        60 to "+1h",
+                        120 to "+2h",
+                        180 to "+3h",
+                        240 to "+4h"
+                    )
+                    stepsList.forEach { (minutesStep, label) ->
+                        val isSelected = sliderMinutesOffset == minutesStep
                         Button(
-                            onClick = { forecastHourOffset = step },
+                            onClick = {
+                                sliderMinutesOffset = minutesStep
+                                appliedMinutesOffset = minutesStep
+                            },
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
