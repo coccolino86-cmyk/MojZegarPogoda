@@ -606,7 +606,7 @@ private fun RadarTabContent(
                 .fillMaxWidth()
                 .weight(1f)
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFF262626))
+                .background(Color(0xFF2B2B2B))
         ) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -620,7 +620,7 @@ private fun RadarTabContent(
                         settings.domStorageEnabled = true
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        settings.userAgentString = "MojZegarPogodaAndroid/1.5 (https://github.com)"
+                        settings.userAgentString = "MojZegarPogodaAndroid/1.6 (https://github.com/coccolino86-cmyk/MojZegarPogoda)"
                         webChromeClient = WebChromeClient()
                         webViewClient = WebViewClient()
                         addJavascriptInterface(
@@ -758,8 +758,12 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
           <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
           <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
           <style>
-            html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #262626; }
+            html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #2b2b2b; }
             .leaflet-control-attribution { display: none !important; }
+            /* Ciemnoszary podkład z wyraźnymi granicami państw, rzekami i nazwami miast (bez API key i bez kolorów terenu) */
+            .dark-gray-osm {
+              filter: grayscale(100%) invert(86%) contrast(130%) brightness(92%);
+            }
             .pulse-marker {
               width: 13px; height: 13px; background: #38bdf8; border: 2px solid #ffffff; border-radius: 50%;
               box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.9); animation: pulseRing 2s infinite;
@@ -769,7 +773,6 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
               70% { box-shadow: 0 0 0 14px rgba(56, 189, 248, 0); }
               100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
             }
-            /* Dolny pasek skali dBZ dokładnie jak w RainViewer */
             .dbz-footer {
               position: absolute; bottom: 0; left: 0; right: 0; z-index: 1000;
               background: rgba(20, 20, 22, 0.92);
@@ -813,11 +816,10 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
             <div class="dbz-gradient"></div>
           </div>
           <script>
-            // Ciemnoszary, neutralny podkład mapy bez rozpraszających kolorów terenu
             var map = L.map('map', { zoomControl: true, minZoom: 4, maxZoom: 10 }).setView([$lat, $lon], 6);
-            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-              subdomains: 'abcd',
-              maxZoom: 19
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+              maxZoom: 19,
+              className: 'dark-gray-osm'
             }).addTo(map);
 
             var userIcon = L.divIcon({
@@ -828,7 +830,6 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
             });
             L.marker([$lat, $lon], { icon: userIcon, zIndexOffset: 900 }).addTo(map).bindPopup('$safeCity');
 
-            // Punkty referencyjne do określenia czy chmura w danym rejonie niesie śnieg lub burzę
             var regionRefs = [
               { lat: ($lat).toFixed(2), lon: ($lon).toFixed(2) },
               { lat: '54.4', lon: '18.6' },
@@ -877,8 +878,6 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
               return 'rain';
             }
 
-            // Niestandardowa warstwa kafelków: rysuje żywe chmury dBZ (schemat 4/1_1)
-            // i bezpośrednio NA PIKSELACH CHMURY nakłada warstwę grafiki (śnieżynki/błyskawice)
             var StyledRadarGridLayer = L.GridLayer.extend({
               initialize: function(frameUrl, targetEpochSec, options) {
                 this._frameUrl = frameUrl;
@@ -892,7 +891,6 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
                 tile.height = size.y;
                 var ctx = tile.getContext('2d');
 
-                // Przeskalowanie kafelka powyżej natywnego zoomu 7 RainViewer
                 var maxNative = 7;
                 var z = coords.z;
                 var x = coords.x;
@@ -911,7 +909,6 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
                   z = nz; x = nx; y = ny;
                 }
 
-                // Przybliżone współrzędne środka kafelka do sprawdzenia czy opad jest śniegiem/burzą
                 var n = Math.pow(2, coords.z);
                 var tileLon = (coords.x + 0.5) / n * 360 - 180;
                 var latRad = Math.atan(Math.sinh(Math.PI * (1 - 2 * (coords.y + 0.5) / n)));
@@ -929,7 +926,6 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
                   ctx.clearRect(0, 0, size.x, size.y);
                   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, size.x, size.y);
 
-                  // Nakładamy grafikę zjawiska WYŁĄCZNIE wewnątrz istniejących pikseli chmury (source-atop)
                   if (phen === 'snow' || phen === 'storm') {
                     ctx.save();
                     ctx.globalCompositeOperation = 'source-atop';
@@ -995,7 +991,6 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
                 var past = (data.radar && data.radar.past) ? data.radar.past.slice(-7) : [];
                 var nowcast = (data.radar && data.radar.nowcast) ? data.radar.nowcast : [];
                 var all = past.concat(nowcast);
-                // Schemat kolorystyczny 4/1_1 daje żywy gradient dBZ (fiolet/niebieski -> zieleń -> żółć -> czerwień)
                 radarFrames = all.map(function(f) {
                   return {
                     time: f.time,
