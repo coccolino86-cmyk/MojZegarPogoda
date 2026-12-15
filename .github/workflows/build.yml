@@ -36,8 +36,15 @@ jobs:
           keytool -list -v -keystore persistent_debug.jks -storepass mojzegar_password | grep "SHA256:"
 
       - name: Build Signed APK
-        run: gradle assembleDebug --no-daemon --stacktrace
-
+        run: |
+          gradle assembleDebug --no-daemon --console=plain > build_output.log 2>&1 || {
+            echo "=== DOKLADNY BLAD KOMPILACJI ==="
+            grep -E "^e: |Unresolved reference|Type mismatch|Expecting|Syntax error|Overload resolution" build_output.log | tail -n 25
+            echo "=== OSTATNIE 30 LINII LOGU ==="
+            tail -n 30 build_output.log
+            exit 1
+          }
+      
       - name: Verify APK Signature and Version
         run: |
           APKSIGNER=$(find $ANDROID_HOME/build-tools -name apksigner | sort -V | tail -n 1)
