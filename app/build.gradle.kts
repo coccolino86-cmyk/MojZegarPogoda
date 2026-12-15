@@ -22,26 +22,26 @@ android {
     }
 
     signingConfigs {
-    create("persistentDebug") {
-        storeFile = rootProject.file("persistent_debug.jks")
-        storePassword = "mojzegar_password"
-        keyAlias = "mojzegar_key"
-        keyPassword = "mojzegar_password"
+        getByName("debug") {
+            storeFile = rootProject.file("persistent_debug.jks")
+            storePassword = "mojzegar_password"
+            keyAlias = "mojzegar_key"
+            keyPassword = "mojzegar_password"
+        }
     }
-}
 
-buildTypes {
-    debug {
-        signingConfig = signingConfigs.getByName("persistentDebug")
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        getByName("release") {
+            isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
     }
-    release {
-        isMinifyEnabled = false
-        proguardFiles(
-            getDefaultProguardFile("proguard-android-optimize.txt"),
-            "proguard-rules.pro"
-        )
-    }
-}
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
