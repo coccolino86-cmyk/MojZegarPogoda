@@ -171,7 +171,7 @@ fun MainWeatherApp() {
                             text = if (selectedTab == 0) {
                                 LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl", "PL")))
                             } else {
-                                "Chmury opadowe + zjawiska (-1h do +3h)"
+                                "Radar opadów dBZ + warstwa zjawisk (-1h do +3h)"
                             },
                             fontSize = 12.sp,
                             color = Color(0xFF94A3B8)
@@ -606,7 +606,7 @@ private fun RadarTabContent(
                 .fillMaxWidth()
                 .weight(1f)
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFF1E293B))
+                .background(Color(0xFF262626))
         ) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -620,7 +620,7 @@ private fun RadarTabContent(
                         settings.domStorageEnabled = true
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        settings.userAgentString = "MojZegarPogodaAndroid/1.4 (https://github.com)"
+                        settings.userAgentString = "MojZegarPogodaAndroid/1.5 (https://github.com)"
                         webChromeClient = WebChromeClient()
                         webViewClient = WebViewClient()
                         addJavascriptInterface(
@@ -663,7 +663,7 @@ private fun RadarTabContent(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = jsStatusText ?: "🌧️ Deszcz  ❄️ Śnieg  ⛈️ Burza",
+                        text = jsStatusText ?: "Chmury na żywo",
                         color = Color(0xFFBAE6FD),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
@@ -758,173 +758,206 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
           <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
           <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
           <style>
-            html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #1e293b; }
+            html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #262626; }
             .leaflet-control-attribution { display: none !important; }
-            .base-map-tiles { filter: invert(90%) hue-rotate(180deg) brightness(95%) contrast(115%); }
-            .radar-tile-layer { transition: opacity 0.2s ease-in-out; }
             .pulse-marker {
-              width: 14px; height: 14px; background: #38bdf8; border: 2px solid #ffffff; border-radius: 50%;
-              box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.85); animation: pulseRing 2s infinite;
+              width: 13px; height: 13px; background: #38bdf8; border: 2px solid #ffffff; border-radius: 50%;
+              box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.9); animation: pulseRing 2s infinite;
             }
             @keyframes pulseRing {
-              0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.85); }
+              0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.9); }
               70% { box-shadow: 0 0 0 14px rgba(56, 189, 248, 0); }
               100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
             }
-            .cloud-icon {
-              font-size: 24px;
-              line-height: 26px;
-              text-align: center;
-              filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 6px rgba(15, 23, 42, 0.7));
-              animation: gentleFloat 2.8s ease-in-out infinite;
-              pointer-events: none;
-              user-select: none;
-            }
-            /* Siatka białych śnieżnych kropek na chmurze w stylu RainViewer */
-            .snow-dots-zone {
-              width: 100%;
-              height: 100%;
-              border-radius: 50%;
-              background-image:
-                radial-gradient(circle, rgba(255,255,255,0.92) 1.6px, transparent 2.1px),
-                radial-gradient(circle, rgba(186,230,253,0.88) 1.3px, transparent 1.9px);
-              background-size: 14px 14px;
-              background-position: 0 0, 7px 7px;
-              mask-image: radial-gradient(circle, rgba(0,0,0,1) 42%, rgba(0,0,0,0) 74%);
-              -webkit-mask-image: radial-gradient(circle, rgba(0,0,0,1) 42%, rgba(0,0,0,0) 74%);
+            /* Dolny pasek skali dBZ dokładnie jak w RainViewer */
+            .dbz-footer {
+              position: absolute; bottom: 0; left: 0; right: 0; z-index: 1000;
+              background: rgba(20, 20, 22, 0.92);
+              padding: 4px 10px 5px 10px;
+              font-family: sans-serif;
               pointer-events: none;
             }
-            @keyframes gentleFloat {
-              0%, 100% { transform: translateY(0px) scale(1); }
-              50% { transform: translateY(-3px) scale(1.06); }
+            .dbz-labels {
+              display: flex; justify-content: space-between;
+              color: #e2e8f0; font-size: 10px; font-weight: 600; margin-bottom: 3px;
             }
-            .legend-box {
+            .dbz-gradient {
+              height: 5px; width: 100%; border-radius: 3px;
+              background: linear-gradient(90deg, #4f46e5 0%, #0ea5e9 25%, #10b981 50%, #eab308 75%, #ef4444 100%);
+            }
+            .legend-pill {
               position: absolute; top: 10px; right: 10px; z-index: 1000;
-              background: rgba(15, 23, 42, 0.86); border: 1px solid rgba(148, 163, 184, 0.35);
-              border-radius: 10px; padding: 6px 8px; color: #f8fafc; font-family: sans-serif;
-              font-size: 11px; line-height: 1.45; pointer-events: none;
-            }
-            .dbz-bar {
-              height: 5px; width: 100%; border-radius: 3px; margin-top: 4px;
-              background: linear-gradient(90deg, #3b82f6, #10b981, #eab308, #ef4444);
+              background: rgba(20, 20, 22, 0.85); border: 1px solid rgba(255,255,255,0.16);
+              border-radius: 8px; padding: 4px 8px; color: #f8fafc; font-family: sans-serif;
+              font-size: 10px; line-height: 1.4; pointer-events: none;
             }
           </style>
         </head>
         <body>
           <div id="map"></div>
-          <div class="legend-box">
-            <div>🌧️ Deszcz (dBZ)</div>
-            <div>❄️ Śnieg (kropki)</div>
-            <div>⛈️ Burza</div>
-            <div>⛅ / ☀️ Słońce</div>
-            <div class="dbz-bar"></div>
+          <div class="legend-pill">
+            <div>💧 Deszcz (gładka chmura)</div>
+            <div>❄️ Śnieg (śnieżynki w chmurze)</div>
+            <div>⚡ Burza (błyskawice w chmurze)</div>
+          </div>
+          <div class="dbz-footer">
+            <div class="dbz-labels">
+              <span>dBZ</span>
+              <span>0</span>
+              <span>20</span>
+              <span>30</span>
+              <span>40</span>
+              <span>50</span>
+              <span>60</span>
+            </div>
+            <div class="dbz-gradient"></div>
           </div>
           <script>
-            var map = L.map('map', { zoomControl: true, minZoom: 5, maxZoom: 10 }).setView([$lat, $lon], 6);
-            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 10, className: 'base-map-tiles' }).addTo(map);
+            // Ciemnoszary, neutralny podkład mapy bez rozpraszających kolorów terenu
+            var map = L.map('map', { zoomControl: true, minZoom: 4, maxZoom: 10 }).setView([$lat, $lon], 6);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+              subdomains: 'abcd',
+              maxZoom: 19
+            }).addTo(map);
 
             var userIcon = L.divIcon({
               className: '',
               html: '<div class="pulse-marker"></div>',
-              iconSize: [14, 14],
-              iconAnchor: [7, 7]
+              iconSize: [13, 13],
+              iconAnchor: [6, 6]
             });
             L.marker([$lat, $lon], { icon: userIcon, zIndexOffset: 900 }).addTo(map).bindPopup('$safeCity');
 
-            var radarFrames = [];
-            var currentOffsetMin = 0;
-
-            // Siatka punktów obejmująca całą Polskę oraz okolicę pozycji użytkownika
-            var polandAndLocalPoints = [
-              { lat: ($lat).toFixed(3), lon: ($lon).toFixed(3) },
-              { lat: ($lat + 0.45).toFixed(3), lon: ($lon).toFixed(3) },
-              { lat: ($lat - 0.45).toFixed(3), lon: ($lon).toFixed(3) },
-              { lat: ($lat).toFixed(3), lon: ($lon + 0.70).toFixed(3) },
-              { lat: ($lat).toFixed(3), lon: ($lon - 0.70).toFixed(3) },
-              { lat: '54.35', lon: '18.65' }, // Gdańsk / Pomorze
-              { lat: '53.43', lon: '14.55' }, // Szczecin / Zachód
-              { lat: '53.78', lon: '20.48' }, // Olsztyn / Mazury
-              { lat: '53.13', lon: '23.16' }, // Białystok / Podlasie
-              { lat: '52.41', lon: '16.93' }, // Poznań / Wielkopolska
-              { lat: '52.23', lon: '21.01' }, // Warszawa / Mazowsze
-              { lat: '51.76', lon: '19.46' }, // Łódź / Centrum
-              { lat: '51.25', lon: '22.57' }, // Lublin / Wschód
-              { lat: '51.11', lon: '17.04' }, // Wrocław / Dolny Śląsk
-              { lat: '50.26', lon: '19.02' }, // Katowice / Śląsk
-              { lat: '50.06', lon: '19.94' }, // Kraków / Małopolska
-              { lat: '50.04', lon: '22.00' }, // Rzeszów / Podkarpacie
-              { lat: '49.30', lon: '19.95' }  // Tatry / Zakopane
+            // Punkty referencyjne do określenia czy chmura w danym rejonie niesie śnieg lub burzę
+            var regionRefs = [
+              { lat: ($lat).toFixed(2), lon: ($lon).toFixed(2) },
+              { lat: '54.4', lon: '18.6' },
+              { lat: '53.4', lon: '14.6' },
+              { lat: '53.8', lon: '20.5' },
+              { lat: '53.1', lon: '23.2' },
+              { lat: '52.4', lon: '16.9' },
+              { lat: '52.2', lon: '21.0' },
+              { lat: '51.1', lon: '17.0' },
+              { lat: '50.1', lon: '19.9' },
+              { lat: '49.3', lon: '19.9' },
+              { lat: '52.5', lon: '13.4' },
+              { lat: '50.1', lon: '14.4' }
             ];
-            var gridWeatherData = [];
-            var weatherMarkers = [];
+            var regionForecasts = [];
+            var currentOffsetMin = 0;
+            var radarFrames = [];
+            var activeRadarLayer = null;
 
-            function weatherCodeToPhenomenon(code, precipMm, snowCm) {
-              if (code >= 95) return { emoji: '⛈️', isSnow: false };
-              if ((snowCm && snowCm > 0.02) || (code >= 71 && code <= 77) || code === 85 || code === 86) {
-                return { emoji: '❄️', isSnow: true };
+            function getRegionPhenomenon(tileLat, tileLon, targetEpochSec) {
+              if (!regionForecasts.length) return 'rain';
+              var nearestIdx = 0;
+              var nearestDist = Infinity;
+              for (var i = 0; i < regionRefs.length; i++) {
+                var dLat = parseFloat(regionRefs[i].lat) - tileLat;
+                var dLon = parseFloat(regionRefs[i].lon) - tileLon;
+                var dist = dLat * dLat + dLon * dLon;
+                if (dist < nearestDist) { nearestDist = dist; nearestIdx = i; }
               }
-              if ((precipMm && precipMm > 0.05) || (code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
-                return { emoji: '🌧️', isSnow: false };
+              var pt = regionForecasts[nearestIdx];
+              if (!pt || !pt.minutely_15 || !pt.minutely_15.time) return 'rain';
+              var times = pt.minutely_15.time;
+              var bestIdx = 0;
+              var bestDiff = Infinity;
+              for (var j = 0; j < times.length; j++) {
+                var diff = Math.abs(times[j] - targetEpochSec);
+                if (diff < bestDiff) { bestDiff = diff; bestIdx = j; }
               }
-              if (code === 1 || code === 2) return { emoji: '⛅', isSnow: false };
-              if (code === 0) return { emoji: '☀️', isSnow: false };
-              return { emoji: '', isSnow: false };
+              var code = pt.minutely_15.weather_code[bestIdx];
+              var snow = pt.minutely_15.snowfall[bestIdx] || 0;
+              var temp = pt.minutely_15.temperature_2m ? pt.minutely_15.temperature_2m[bestIdx] : 2;
+              if (code >= 95) return 'storm';
+              if (snow > 0.01 || (code >= 71 && code <= 77) || code === 85 || code === 86 || temp <= 0.5) {
+                return 'snow';
+              }
+              return 'rain';
             }
 
-            function renderGridIcons(targetEpochSec) {
-              weatherMarkers.forEach(function(m) { map.removeLayer(m); });
-              weatherMarkers = [];
-              if (!gridWeatherData.length) return;
+            // Niestandardowa warstwa kafelków: rysuje żywe chmury dBZ (schemat 4/1_1)
+            // i bezpośrednio NA PIKSELACH CHMURY nakłada warstwę grafiki (śnieżynki/błyskawice)
+            var StyledRadarGridLayer = L.GridLayer.extend({
+              initialize: function(frameUrl, targetEpochSec, options) {
+                this._frameUrl = frameUrl;
+                this._targetEpochSec = targetEpochSec;
+                L.setOptions(this, options);
+              },
+              createTile: function(coords, done) {
+                var tile = document.createElement('canvas');
+                var size = this.getTileSize();
+                tile.width = size.x;
+                tile.height = size.y;
+                var ctx = tile.getContext('2d');
 
-              gridWeatherData.forEach(function(ptData, idx) {
-                if (!ptData || !ptData.minutely_15 || !ptData.minutely_15.time) return;
-                var times = ptData.minutely_15.time;
-                var bestIdx = 0;
-                var bestDiff = Infinity;
-                for (var i = 0; i < times.length; i++) {
-                  var diff = Math.abs(times[i] - targetEpochSec);
-                  if (diff < bestDiff) { bestDiff = diff; bestIdx = i; }
-                }
-                var code = ptData.minutely_15.weather_code[bestIdx];
-                var precip = ptData.minutely_15.precipitation[bestIdx] || 0;
-                var snow = ptData.minutely_15.snowfall[bestIdx] || 0;
-                var phen = weatherCodeToPhenomenon(code, precip, snow);
+                // Przeskalowanie kafelka powyżej natywnego zoomu 7 RainViewer
+                var maxNative = 7;
+                var z = coords.z;
+                var x = coords.x;
+                var y = coords.y;
+                var sx = 0, sy = 0, sw = 256, sh = 256;
 
-                var ptLat = parseFloat(polandAndLocalPoints[idx].lat);
-                var ptLon = parseFloat(polandAndLocalPoints[idx].lon);
-
-                // Wzór białych kropek śnieżnych na chmurze w stylu RainViewer
-                if (phen.isSnow) {
-                  var dotsIcon = L.divIcon({
-                    className: '',
-                    html: '<div class="snow-dots-zone"></div>',
-                    iconSize: [74, 74],
-                    iconAnchor: [37, 37]
-                  });
-                  var dotsMarker = L.marker([ptLat, ptLon], {
-                    icon: dotsIcon,
-                    zIndexOffset: 300
-                  }).addTo(map);
-                  weatherMarkers.push(dotsMarker);
+                if (z > maxNative) {
+                  var scale = Math.pow(2, z - maxNative);
+                  var nz = maxNative;
+                  var nx = Math.floor(x / scale);
+                  var ny = Math.floor(y / scale);
+                  sw = 256 / scale;
+                  sh = 256 / scale;
+                  sx = (x % scale) * sw;
+                  sy = (y % scale) * sh;
+                  z = nz; x = nx; y = ny;
                 }
 
-                if (!phen.emoji) return;
+                // Przybliżone współrzędne środka kafelka do sprawdzenia czy opad jest śniegiem/burzą
+                var n = Math.pow(2, coords.z);
+                var tileLon = (coords.x + 0.5) / n * 360 - 180;
+                var latRad = Math.atan(Math.sinh(Math.PI * (1 - 2 * (coords.y + 0.5) / n)));
+                var tileLat = latRad * 180 / Math.PI;
+                var phen = getRegionPhenomenon(tileLat, tileLon, this._targetEpochSec);
 
-                var divIcon = L.divIcon({
-                  className: '',
-                  html: '<div class="cloud-icon">' + phen.emoji + '</div>',
-                  iconSize: [30, 30],
-                  iconAnchor: [15, 15]
-                });
-                var marker = L.marker([ptLat, ptLon], {
-                  icon: divIcon,
-                  zIndexOffset: 500
-                }).addTo(map);
-                weatherMarkers.push(marker);
-              });
-            }
+                var url = this._frameUrl
+                  .replace('{z}', z)
+                  .replace('{x}', x)
+                  .replace('{y}', y);
 
-            function updateRadarOverlay(targetEpochSec) {
+                var img = new Image();
+                img.crossOrigin = 'Anonymous';
+                img.onload = function() {
+                  ctx.clearRect(0, 0, size.x, size.y);
+                  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, size.x, size.y);
+
+                  // Nakładamy grafikę zjawiska WYŁĄCZNIE wewnątrz istniejących pikseli chmury (source-atop)
+                  if (phen === 'snow' || phen === 'storm') {
+                    ctx.save();
+                    ctx.globalCompositeOperation = 'source-atop';
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+                    ctx.font = 'bold 11px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    var glyph = phen === 'snow' ? '❄' : '⚡';
+                    var step = 22;
+                    for (var py = 11; py < size.y; py += step) {
+                      var rowShift = ((py / step) % 2 === 0) ? 0 : step / 2;
+                      for (var px = 11 + rowShift; px < size.x; px += step) {
+                        ctx.fillText(glyph, px, py);
+                      }
+                    }
+                    ctx.restore();
+                  }
+                  done(null, tile);
+                };
+                img.onerror = function() {
+                  done(null, tile);
+                };
+                img.src = url;
+                return tile;
+              }
+            });
+
+            function renderRadarAt(targetEpochSec) {
               if (!radarFrames.length) return;
               var bestIdx = 0;
               var bestDiff = Infinity;
@@ -932,16 +965,23 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
                 var diff = Math.abs(radarFrames[i].time - targetEpochSec);
                 if (diff < bestDiff) { bestDiff = diff; bestIdx = i; }
               }
-              for (var j = 0; j < radarFrames.length; j++) {
-                radarFrames[j].layer.setOpacity(j === bestIdx ? 0.78 : 0);
+              var frameUrl = radarFrames[bestIdx].url;
+              var newLayer = new StyledRadarGridLayer(frameUrl, targetEpochSec, {
+                opacity: 0.84,
+                zIndex: 20
+              });
+              newLayer.addTo(map);
+              if (activeRadarLayer) {
+                var oldLayer = activeRadarLayer;
+                setTimeout(function() { map.removeLayer(oldLayer); }, 180);
               }
+              activeRadarLayer = newLayer;
             }
 
             window.setTimelineOffset = function(offsetMinutes) {
               currentOffsetMin = offsetMinutes;
               var targetEpoch = Math.floor(Date.now() / 1000) + (offsetMinutes * 60);
-              updateRadarOverlay(targetEpoch);
-              renderGridIcons(targetEpoch);
+              renderRadarAt(targetEpoch);
               if (window.AndroidRadar) {
                 var modeLabel = offsetMinutes <= 0 ? 'Chmury na żywo' : 'Prognoza +' + offsetMinutes + 'm';
                 window.AndroidRadar.onTimeChanged(modeLabel);
@@ -955,31 +995,26 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
                 var past = (data.radar && data.radar.past) ? data.radar.past.slice(-7) : [];
                 var nowcast = (data.radar && data.radar.nowcast) ? data.radar.nowcast : [];
                 var all = past.concat(nowcast);
-                all.forEach(function(frame) {
-                  var layer = L.tileLayer(host + frame.path + '/256/{z}/{x}/{y}/2/1_1.png', {
-                    tileSize: 256,
-                    maxNativeZoom: 7,
-                    maxZoom: 10,
-                    opacity: 0,
-                    zIndex: 10,
-                    className: 'radar-tile-layer'
-                  });
-                  layer.addTo(map);
-                  radarFrames.push({ time: frame.time, layer: layer });
+                // Schemat kolorystyczny 4/1_1 daje żywy gradient dBZ (fiolet/niebieski -> zieleń -> żółć -> czerwień)
+                radarFrames = all.map(function(f) {
+                  return {
+                    time: f.time,
+                    url: host + f.path + '/256/{z}/{x}/{y}/4/1_1.png'
+                  };
                 });
                 window.setTimelineOffset(currentOffsetMin);
               })
               .catch(function(e) { console.error(e); });
 
-            var lats = polandAndLocalPoints.map(function(p) { return p.lat; }).join(',');
-            var lons = polandAndLocalPoints.map(function(p) { return p.lon; }).join(',');
+            var lats = regionRefs.map(function(p) { return p.lat; }).join(',');
+            var lons = regionRefs.map(function(p) { return p.lon; }).join(',');
             var meteoUrl = 'https://api.open-meteo.com/v1/forecast?latitude=' + lats + '&longitude=' + lons +
-              '&minutely_15=precipitation,snowfall,weather_code&timeformat=unixtime&past_minutely_15=4&forecast_minutely_15=14';
+              '&minutely_15=temperature_2m,precipitation,snowfall,weather_code&timeformat=unixtime&past_minutely_15=4&forecast_minutely_15=14';
 
             fetch(meteoUrl)
               .then(function(r) { return r.json(); })
               .then(function(json) {
-                gridWeatherData = Array.isArray(json) ? json : [json];
+                regionForecasts = Array.isArray(json) ? json : [json];
                 window.setTimelineOffset(currentOffsetMin);
               })
               .catch(function(e) { console.error(e); });
