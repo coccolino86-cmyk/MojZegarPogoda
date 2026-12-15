@@ -33,20 +33,18 @@ jobs:
           rm -f ec_key.der ec_key.pem cert.pem
           keytool -list -v -keystore persistent_debug.jks -storepass mojzegar_password | grep "SHA256:"
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Build Release APK
+        run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Verify APK Signature and Version
         run: |
           APKSIGNER=$(find $ANDROID_HOME/build-tools -name apksigner | sort -V | tail -n 1)
           AAPT2=$(find $ANDROID_HOME/build-tools -name aapt2 | sort -V | tail -n 1)
-          echo "=== CERTYFIKAT W GOTOWYM APK ==="
-          $APKSIGNER verify --print-certs app/build/outputs/apk/debug/app-debug.apk
-          echo "=== WERSJA W GOTOWYM APK ==="
-          $AAPT2 dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 2
+          $APKSIGNER verify --print-certs app/build/outputs/apk/release/app-release.apk
+          $AAPT2 dump badging app/build/outputs/apk/release/app-release.apk | head -n 2
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: app-release
+          path: app/build/outputs/apk/release/app-release.apk
