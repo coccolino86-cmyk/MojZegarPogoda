@@ -611,7 +611,7 @@ private fun RadarTabContent(
                         settings.domStorageEnabled = true
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        settings.userAgentString = "MojZegarPogodaAndroid/1.7 (https://github.com/coccolino86-cmyk/MojZegarPogoda)"
+                        settings.userAgentString = "MojZegarPogodaAndroid/1.8 (https://github.com/coccolino86-cmyk/MojZegarPogoda)"
                         webChromeClient = WebChromeClient()
                         webViewClient = WebViewClient()
                         addJavascriptInterface(
@@ -839,7 +839,6 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
             var radarFrames = [];
             var activeRadarLayer = null;
             var activeFrameUrl = '';
-            // Wektor wiatru sterującego (km/h oraz kierunek skąd wieje w stopniach)
             var steeringWindSpeedKmh = 32;
             var steeringWindFromDeg = 255;
 
@@ -947,7 +946,6 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
               }
             });
 
-            // Dynamiczne przesunięcie warstwy chmur w przyszłość (+5m .. +60m) zgodnie z kierunkiem frontu
             function applyFutureCloudAdvection(layer, futureMinutes) {
               if (!layer || !layer.getContainer) return;
               var container = layer.getContainer();
@@ -957,7 +955,6 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
                 container.style.transform = 'translate3d(0px, 0px, 0px)';
                 return;
               }
-              // Przeliczamy przesunięcie w kilometrach na piksele dla aktualnego zoomu mapy
               var hours = futureMinutes / 60.0;
               var distKm = steeringWindSpeedKmh * hours * 1.45;
               var moveToRad = ((steeringWindFromDeg + 180) % 360) * Math.PI / 180.0;
@@ -978,8 +975,6 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
               var nowEpoch = Math.floor(Date.now() / 1000);
               var targetEpoch = nowEpoch + (offsetMinutes * 60);
 
-              // Dla przeszłości (-60m .. 0m) wybieramy historyczną klatkę radaru;
-              // dla przyszłości (0m .. +60m) bierzemy najnowszą klatkę "Teraz" i przesuwamy ją wektorem frontu!
               var lookupEpoch = offsetMinutes <= 0 ? targetEpoch : nowEpoch;
               var bestIdx = 0;
               var bestDiff = Infinity;
