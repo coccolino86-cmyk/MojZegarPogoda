@@ -171,7 +171,7 @@ fun MainWeatherApp() {
                             text = if (selectedTab == 0) {
                                 LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl", "PL")))
                             } else {
-                                "Radar opadów dBZ + warstwa zjawisk (-1h do +3h)"
+                                "Ruch chmur opadowych (-1h do +1h)"
                             },
                             fontSize = 12.sp,
                             color = Color(0xFF94A3B8)
@@ -556,23 +556,14 @@ private fun RadarTabContent(
         val formattedTime = timeFormatter.format(targetInstant)
         val relText = when {
             selectedOffsetMinutes == 0 -> "Teraz (na żywo)"
-            selectedOffsetMinutes < 0 -> "${selectedOffsetMinutes} min (radar wstecz)"
-            else -> {
-                val h = selectedOffsetMinutes / 60
-                val m = selectedOffsetMinutes % 60
-                val span = when {
-                    h > 0 && m > 0 -> "+${h}h ${m}m"
-                    h > 0 -> "+${h}h"
-                    else -> "+${m}m"
-                }
-                "$span (prognoza)"
-            }
+            selectedOffsetMinutes < 0 -> "${selectedOffsetMinutes} min (wstecz)"
+            else -> "+${selectedOffsetMinutes} min (prognoza)"
         }
         "$formattedTime • $relText"
     }
 
     fun applyOffsetToMap(minutes: Int) {
-        val clamped = minutes.coerceIn(-60, 180)
+        val clamped = minutes.coerceIn(-60, 60)
         selectedOffsetMinutes = clamped
         webViewRef?.evaluateJavascript("window.setTimelineOffset($clamped);", null)
     }
@@ -580,9 +571,9 @@ private fun RadarTabContent(
     LaunchedEffect(isPlaying) {
         if (isPlaying) {
             while (isPlaying) {
-                delay(650L)
-                val next = if (selectedOffsetMinutes + 15 <= 180) {
-                    selectedOffsetMinutes + 15
+                delay(550L)
+                val next = if (selectedOffsetMinutes + 10 <= 60) {
+                    selectedOffsetMinutes + 10
                 } else {
                     -60
                 }
@@ -620,7 +611,7 @@ private fun RadarTabContent(
                         settings.domStorageEnabled = true
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        settings.userAgentString = "MojZegarPogodaAndroid/1.6 (https://github.com/coccolino86-cmyk/MojZegarPogoda)"
+                        settings.userAgentString = "MojZegarPogodaAndroid/1.7 (https://github.com/coccolino86-cmyk/MojZegarPogoda)"
                         webChromeClient = WebChromeClient()
                         webViewClient = WebViewClient()
                         addJavascriptInterface(
@@ -663,7 +654,7 @@ private fun RadarTabContent(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = jsStatusText ?: "Chmury na żywo",
+                        text = jsStatusText ?: "Radar na żywo",
                         color = Color(0xFFBAE6FD),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
@@ -691,12 +682,12 @@ private fun RadarTabContent(
                         value = selectedOffsetMinutes.toFloat(),
                         onValueChange = { raw ->
                             isPlaying = false
-                            val snapped5 = ((raw / 5f).roundToInt() * 5).coerceIn(-60, 180)
+                            val snapped5 = ((raw / 5f).roundToInt() * 5).coerceIn(-60, 60)
                             if (snapped5 != selectedOffsetMinutes) {
                                 applyOffsetToMap(snapped5)
                             }
                         },
-                        valueRange = -60f..180f,
+                        valueRange = -60f..60f,
                         colors = SliderDefaults.colors(
                             thumbColor = Color(0xFF38BDF8),
                             activeTrackColor = Color(0xFF0284C7),
@@ -712,10 +703,10 @@ private fun RadarTabContent(
                 ) {
                     val quickButtons = listOf(
                         -60 to "-1h",
+                        -30 to "-30m",
                         0 to "Teraz",
                         30 to "+30m",
-                        60 to "+1h",
-                        120 to "+2h"
+                        60 to "+1h"
                     )
                     quickButtons.forEach { (targetMin, label) ->
                         val isSelected = selectedOffsetMinutes == targetMin
@@ -760,7 +751,6 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
           <style>
             html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #2b2b2b; }
             .leaflet-control-attribution { display: none !important; }
-            /* Ciemnoszary podkład z wyraźnymi granicami państw, rzekami i nazwami miast (bez API key i bez kolorów terenu) */
             .dark-gray-osm {
               filter: grayscale(100%) invert(86%) contrast(130%) brightness(92%);
             }
@@ -848,6 +838,10 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
             var currentOffsetMin = 0;
             var radarFrames = [];
             var activeRadarLayer = null;
+            var activeFrameUrl = '';
+            // Wektor wiatru sterującego (km/h oraz kierunek skąd wieje w stopniach)
+            var steeringWindSpeedKmh = 32;
+            var steeringWindFromDeg = 255;
 
             function getRegionPhenomenon(tileLat, tileLon, targetEpochSec) {
               if (!regionForecasts.length) return 'rain';
@@ -953,33 +947,77 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
               }
             });
 
-            function renderRadarAt(targetEpochSec) {
+            // Dynamiczne przesunięcie warstwy chmur w przyszłość (+5m .. +60m) zgodnie z kierunkiem frontu
+            function applyFutureCloudAdvection(layer, futureMinutes) {
+              if (!layer || !layer.getContainer) return;
+              var container = layer.getContainer();
+              if (!container) return;
+              if (futureMinutes <= 0) {
+                container.style.transition = 'transform 0.15s ease-out';
+                container.style.transform = 'translate3d(0px, 0px, 0px)';
+                return;
+              }
+              // Przeliczamy przesunięcie w kilometrach na piksele dla aktualnego zoomu mapy
+              var hours = futureMinutes / 60.0;
+              var distKm = steeringWindSpeedKmh * hours * 1.45;
+              var moveToRad = ((steeringWindFromDeg + 180) % 360) * Math.PI / 180.0;
+              var dEastKm = distKm * Math.sin(moveToRad);
+              var dNorthKm = distKm * Math.cos(moveToRad);
+
+              var zoom = map.getZoom();
+              var metersPerPixel = 156543.03392 * Math.cos($lat * Math.PI / 180.0) / Math.pow(2, zoom);
+              var dxPx = (dEastKm * 1000.0) / metersPerPixel;
+              var dyPx = -(dNorthKm * 1000.0) / metersPerPixel;
+
+              container.style.transition = 'transform 0.18s linear';
+              container.style.transform = 'translate3d(' + dxPx.toFixed(1) + 'px, ' + dyPx.toFixed(1) + 'px, 0px)';
+            }
+
+            function renderRadarAt(offsetMinutes) {
               if (!radarFrames.length) return;
+              var nowEpoch = Math.floor(Date.now() / 1000);
+              var targetEpoch = nowEpoch + (offsetMinutes * 60);
+
+              // Dla przeszłości (-60m .. 0m) wybieramy historyczną klatkę radaru;
+              // dla przyszłości (0m .. +60m) bierzemy najnowszą klatkę "Teraz" i przesuwamy ją wektorem frontu!
+              var lookupEpoch = offsetMinutes <= 0 ? targetEpoch : nowEpoch;
               var bestIdx = 0;
               var bestDiff = Infinity;
               for (var i = 0; i < radarFrames.length; i++) {
-                var diff = Math.abs(radarFrames[i].time - targetEpochSec);
+                var diff = Math.abs(radarFrames[i].time - lookupEpoch);
                 if (diff < bestDiff) { bestDiff = diff; bestIdx = i; }
               }
               var frameUrl = radarFrames[bestIdx].url;
-              var newLayer = new StyledRadarGridLayer(frameUrl, targetEpochSec, {
-                opacity: 0.84,
-                zIndex: 20
-              });
-              newLayer.addTo(map);
-              if (activeRadarLayer) {
-                var oldLayer = activeRadarLayer;
-                setTimeout(function() { map.removeLayer(oldLayer); }, 180);
+
+              if (frameUrl !== activeFrameUrl || !activeRadarLayer) {
+                activeFrameUrl = frameUrl;
+                var newLayer = new StyledRadarGridLayer(frameUrl, targetEpoch, {
+                  opacity: 0.84,
+                  zIndex: 20
+                });
+                newLayer.addTo(map);
+                if (activeRadarLayer) {
+                  var oldLayer = activeRadarLayer;
+                  setTimeout(function() { map.removeLayer(oldLayer); }, 150);
+                }
+                activeRadarLayer = newLayer;
               }
-              activeRadarLayer = newLayer;
+              applyFutureCloudAdvection(activeRadarLayer, offsetMinutes);
             }
+
+            map.on('zoomend moveend', function() {
+              if (currentOffsetMin > 0 && activeRadarLayer) {
+                applyFutureCloudAdvection(activeRadarLayer, currentOffsetMin);
+              }
+            });
 
             window.setTimelineOffset = function(offsetMinutes) {
               currentOffsetMin = offsetMinutes;
-              var targetEpoch = Math.floor(Date.now() / 1000) + (offsetMinutes * 60);
-              renderRadarAt(targetEpoch);
+              renderRadarAt(offsetMinutes);
               if (window.AndroidRadar) {
-                var modeLabel = offsetMinutes <= 0 ? 'Chmury na żywo' : 'Prognoza +' + offsetMinutes + 'm';
+                var modeLabel = offsetMinutes < 0
+                  ? 'Historia ' + offsetMinutes + 'm'
+                  : (offsetMinutes === 0 ? 'Chmury na żywo' : 'Ruch frontu +' + offsetMinutes + 'm');
                 window.AndroidRadar.onTimeChanged(modeLabel);
               }
             };
@@ -988,7 +1026,7 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
               .then(function(r) { return r.json(); })
               .then(function(data) {
                 var host = data.host || 'https://tilecache.rainviewer.com';
-                var past = (data.radar && data.radar.past) ? data.radar.past.slice(-7) : [];
+                var past = (data.radar && data.radar.past) ? data.radar.past.slice(-8) : [];
                 var nowcast = (data.radar && data.radar.nowcast) ? data.radar.nowcast : [];
                 var all = past.concat(nowcast);
                 radarFrames = all.map(function(f) {
@@ -1004,12 +1042,18 @@ private fun buildLeafletRadarAndForecastHtml(lat: Double, lon: Double, cityName:
             var lats = regionRefs.map(function(p) { return p.lat; }).join(',');
             var lons = regionRefs.map(function(p) { return p.lon; }).join(',');
             var meteoUrl = 'https://api.open-meteo.com/v1/forecast?latitude=' + lats + '&longitude=' + lons +
-              '&minutely_15=temperature_2m,precipitation,snowfall,weather_code&timeformat=unixtime&past_minutely_15=4&forecast_minutely_15=14';
+              '&current=wind_speed_10m,wind_direction_10m&minutely_15=temperature_2m,precipitation,snowfall,weather_code&timeformat=unixtime&past_minutely_15=4&forecast_minutely_15=6';
 
             fetch(meteoUrl)
               .then(function(r) { return r.json(); })
               .then(function(json) {
                 regionForecasts = Array.isArray(json) ? json : [json];
+                if (regionForecasts[0] && regionForecasts[0].current) {
+                  var ws = regionForecasts[0].current.wind_speed_10m;
+                  var wd = regionForecasts[0].current.wind_direction_10m;
+                  if (ws && ws > 5) steeringWindSpeedKmh = ws;
+                  if (typeof wd === 'number') steeringWindFromDeg = wd;
+                }
                 window.setTimelineOffset(currentOffsetMin);
               })
               .catch(function(e) { console.error(e); });
